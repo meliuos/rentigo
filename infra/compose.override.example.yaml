@@ -1,5 +1,5 @@
 # Mode réparti avec vos propres fichiers (esb1/, esb2/, bpmn/) : chaque partie tourne sur le portable
-# de son responsable. Pour la démo avec les exemples : exemples/demo/compose.override.yaml.
+# de son responsable. Pour la démo (ESB 1 d'Eya, exemples pour ESB 2 et Camunda) : exemples/demo/compose.override.yaml.
 #
 # 1. Copier ce fichier à la racine du dépôt sous le nom compose.override.yaml (non versionné) :
 #      copy infra\compose.override.example.yaml compose.override.yaml

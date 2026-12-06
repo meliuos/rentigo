@@ -125,7 +125,7 @@ function Invoke-Step([int]$n) {
         }
         5 {
             Show-Title '5. VEH-000003 en maintenance : ESB 1 (Eya) -> Fleet (Oussama)' "PUT $esb1/vehicles/VEH-000003/status"
-            Show-Result (Invoke-Api PUT "$esb1/vehicles/VEH-000003/status" -File 'exemples\demo\statut-maintenance.json' -Headers @{ 'X-Correlation-Id' = 'demo-005' })
+            Show-Result (Invoke-Api PUT "$esb1/vehicles/VEH-000003/status" -File 'exemples\demo\statut-maintenance.json' -Headers (@{ 'X-Correlation-Id' = 'demo-005' } + $desk))
         }
         6 {
             Show-Title '6. Réservation de VEH-000003 : le Fleet Service répond indisponible' "POST $booking/bookings   X-Correlation-Id: demo-006"
@@ -141,7 +141,7 @@ function Invoke-Step([int]$n) {
         }
         8 {
             Show-Title '8. VEH-000003 de nouveau disponible' "PUT $esb1/vehicles/VEH-000003/status"
-            Show-Result (Invoke-Api PUT "$esb1/vehicles/VEH-000003/status" -File 'exemples\demo\statut-disponible.json' -Headers @{ 'X-Correlation-Id' = 'demo-008' })
+            Show-Result (Invoke-Api PUT "$esb1/vehicles/VEH-000003/status" -File 'exemples\demo\statut-disponible.json' -Headers (@{ 'X-Correlation-Id' = 'demo-008' } + $desk))
         }
         9 {
             Show-Title '9. Panne : Fleet arrêté chez Oussama' "POST $booking/bookings   Idempotency-Key: demo-009"

@@ -167,8 +167,8 @@ Chaque partie tourne sur le portable de son responsable, avec sa propre base ; l
 1. Tous sur le même réseau. Le partage de connexion d'un téléphone marche mieux que le Wi-Fi de l'école, qui bloque souvent les échanges entre PC.
 2. Chacun relève son adresse IPv4 avec `ipconfig`. Les six lignes `IP_…` vont dans le `.env` de chaque portable, identiques partout. Modèle : [exemples/demo/ips.env](exemples/demo/ips.env).
 3. Sur chaque portable, copier une fois le fichier du mode réparti à la racine (non versionné, lu tout seul par Docker ; Mac, Linux : `cp`) :
-   - démo, tant que `esb1/`, `esb2/` et `bpmn/` sont vides : `copy exemples\demo\compose.override.yaml compose.override.yaml` ;
-   - avec vos propres fichiers : `copy infra\compose.override.example.yaml compose.override.yaml`.
+   - démo : `copy exemples\demo\compose.override.yaml compose.override.yaml` (ESB 1 d'Eya ; ESB 2 et Camunda chargent les exemples tant que `esb2/` et `bpmn/` sont vides) ;
+   - quand `esb2/` et `bpmn/` ont aussi leurs fichiers : `copy infra\compose.override.example.yaml compose.override.yaml`.
 4. Pare-feu Windows, dans PowerShell lancé en administrateur :
    ```powershell
    Set-NetConnectionProfile -InterfaceAlias Wi-Fi -NetworkCategory Private
@@ -224,9 +224,10 @@ Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), �
 - Booking Service → Fleet Service (appel direct) : un véhicule en maintenance est refusé (409 `VEHICLE_UNAVAILABLE`), puis accepté une fois revenu `AVAILABLE` (201).
 - Démo des exemples (`exemples/compose.exemples.yaml`) : Booking → ESB 1 → Fleet : 201, même réponse si la même `Idempotency-Key` revient, 409 sur une période qui chevauche, 409 pour un véhicule mis en maintenance à travers l'ESB 1 ; une erreur RFC 7807 du Fleet Service traverse l'ESB 1, qui en lit le titre ; ESB 2 → mock Maintenance : 201 ; Camunda → ESB 1 → ESB 2 : 200, 404 et 201 dans les variables ; voir [exemples/README.md](exemples/README.md).
 - Mode réparti, répété sur un seul PC (`exemples/demo`, les six adresses du `.env` = l'adresse du PC) : chaque conteneur joint les autres par cette adresse ; les 11 étapes de `scenario.ps1` donnent le résultat attendu ; `demo-002` apparaît dans les journaux de Booking, de l'ESB 1 et de Fleet. Fleet arrêté : 503 tout de suite, de l'ESB 1 comme du Booking Service ; Fleet relancé : 201 avec la même `Idempotency-Key`, quelques secondes plus tard.
+- ESB 1 d'Eya (`esb1/`), en mode réparti : `esb1/test/test_esb1.py` passe (33 tests sur 33) ; les 11 étapes de `scenario.ps1` passent par cet ESB 1, que la démo utilise à la place de l'exemple.
 - Redémarrage de `postgres` : les scripts ne sont pas relancés ; aucun service ne s'arrête (chacun écrit la connexion coupée dans son journal) et les trois répondent de nouveau dès que PostgreSQL est relancé.
 - Un script SQL en erreur (essai avec une division par zéro) laisse `postgres` `unhealthy`.
 - Camunda : Cockpit, Tasklist et Admin répondent (demo / demo) ; le BPMN du dossier monté est déployé au démarrage.
 - `docker compose config` valide aussi avec le profil `gateway` et en mode réparti ; sans adresses dans `.env`, le message nomme celle qui manque.
 
-Pas encore testé : l'API Manager (profil `gateway`), le mode réparti sur plusieurs vrais portables (répété sur un seul PC), les APIs d'Eya et d'Adam B. (dossiers `esb1/` et `esb2/` encore vides), les BPMN `rental` et `maintenance` et le vrai Maintenance Service (pas encore écrits).
+Pas encore testé : l'API Manager (profil `gateway`), le mode réparti sur plusieurs vrais portables (répété sur un seul PC), l'API d'Adam B. (dossier `esb2/` encore vide), les BPMN `rental` et `maintenance` et le vrai Maintenance Service (pas encore écrits).
