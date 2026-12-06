@@ -90,7 +90,7 @@ test('full rental: booking, contract, return', async () => {
   assert.equal(again.body.code, 'CONTRACT_NOT_ACTIVE');
 });
 
-test('double booking is refused by the database (exclusion constraint)', async () => {
+test('double booking is refused by the database, 2 h preparation buffer included', async () => {
   const first = await call('POST', '/bookings', bookingBody('VEH-000006', at(10), at(14)), { 'Idempotency-Key': key() });
   assert.equal(first.status, 201);
   const overlap = await call('POST', '/bookings',
@@ -99,8 +99,11 @@ test('double booking is refused by the database (exclusion constraint)', async (
   assert.equal(overlap.status, 409);
   assert.equal(overlap.body.code, 'VEHICLE_UNAVAILABLE');
   assert.equal(overlap.headers.get('content-type'), 'application/problem+json; charset=utf-8');
-  const adjacent = await call('POST', '/bookings', bookingBody('VEH-000006', at(14), at(16)), { 'Idempotency-Key': key() });
-  assert.equal(adjacent.status, 201);
+  const noPreparation = await call('POST', '/bookings', bookingBody('VEH-000006', at(14), at(16)), { 'Idempotency-Key': key() });
+  assert.equal(noPreparation.status, 409);
+  const afterBuffer = await call('POST', '/bookings', bookingBody('VEH-000006', at(14, 11), at(16)), { 'Idempotency-Key': key() });
+  assert.equal(afterBuffer.status, 201);
+  assert.equal(Date.parse(first.body.availableAgainAt) - Date.parse(first.body.returnDateTime), 2 * 3600 * 1000);
 
   const list = await call('GET', '/bookings?vehicleId=VEH-000006&status=CONFIRMED');
   assert.ok(list.body.some((b) => b.bookingId === first.body.bookingId));

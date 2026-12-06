@@ -13,6 +13,7 @@ function toBooking(row) {
     returnAgencyId: row.return_agency_id,
     pickupDateTime: iso(row.pickup_date_time),
     returnDateTime: iso(row.return_date_time),
+    availableAgainAt: iso(row.available_again_at),
     rentalType: row.rental_type,
     withDriver: row.with_driver,
     estimatedPrice: row.estimated_price === null ? null : { amount: Number(row.estimated_price), currency: row.currency },

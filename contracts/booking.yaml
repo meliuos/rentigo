@@ -1,0 +1,627 @@
+openapi: 3.0.3
+info:
+  title: Rentigo - Booking Service
+  version: 1.0.0
+  description: |
+    Owns Booking and Contract (`booking_db`). Exposed through ESB 1.
+    Implementation: `services/booking-service` (port 8083).
+
+    - 0 double bookings: the exclusion constraint of `booking_db` refuses two CONFIRMED or
+      CONVERTED bookings of one vehicle that overlap in time, including a 2-hour preparation
+      buffer after each return (409 `VEHICLE_UNAVAILABLE`). `availableAgainAt` = returnDateTime + 2 h.
+    - Before inserting, the service calls the Fleet Service (`GET /vehicles/availability`, see
+      fleet.yaml) and refuses a vehicle that is not bookable (409 `VEHICLE_UNAVAILABLE`), or answers
+      503 `FLEET_SERVICE_UNAVAILABLE` when the Fleet Service does not answer.
+    - The Booking Service never writes Vehicle.status.
+servers:
+  - url: http://localhost:8083
+    description: Booking Service (direct)
+security: []  # internal service, reachable only through ESB 1; authentication is done at the API gateway
+tags:
+  - name: Bookings
+    description: Reservations of a vehicle for a period
+  - name: Contracts
+    description: Rental contracts, from pick-up to return
+paths:
+  /bookings:
+    post:
+      tags: [Bookings]
+      operationId: createBooking
+      summary: Reserve a vehicle for a period (B.3 step 4)
+      description: |
+        A booking taken at an agency or airport desk (channel AGENCY or AIRPORT) needs `X-Employee-Id`.
+        `agencyId` of the booking is `X-Agency-Id`, or pickupAgencyId when the header is missing.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingCreate'
+            example:
+              customerId: CUS-000001
+              vehicleId: VEH-000001
+              channel: WEBSITE
+              pickupAgencyId: AGY-003
+              returnAgencyId: AGY-004
+              pickupDateTime: '2027-01-10T09:00:00+01:00'
+              returnDateTime: '2027-01-14T18:00:00+01:00'
+              estimatedPrice:
+                amount: 530
+                currency: TND
+      responses:
+        '201':
+          description: Booking created with status CONFIRMED.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+            Location:
+              $ref: './common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+              examples:
+                confirmed:
+                  $ref: '#/components/examples/BookingConfirmed'
+        '400':
+          $ref: './common.yaml#/components/responses/BadRequest'
+        '409':
+          description: '`VEHICLE_UNAVAILABLE` (overlapping booking, or vehicle not bookable) or `IDEMPOTENCY_KEY_REUSED`.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/vehicle-unavailable
+                title: Vehicle unavailable
+                status: 409
+                detail: The vehicle already has an active booking that overlaps this period, including the 2 h preparation after each return.
+                code: VEHICLE_UNAVAILABLE
+                correlationId: demo-001
+                constraint: booking_no_double_booking
+        '422':
+          description: '`VALIDATION_ERROR`, `INVALID_PERIOD`, `EMPLOYEE_REQUIRED` or `BUSINESS_RULE_VIOLATION`.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/invalid-period
+                title: Invalid period
+                status: 422
+                detail: returnDateTime must be after pickupDateTime.
+                code: INVALID_PERIOD
+                correlationId: demo-001
+        '503':
+          description: '`FLEET_SERVICE_UNAVAILABLE`: the availability check could not be made.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/fleet-service-unavailable
+                title: Fleet Service unreachable
+                status: 503
+                detail: The availability of the vehicle could not be checked. Retry later.
+                code: FLEET_SERVICE_UNAVAILABLE
+                correlationId: demo-001
+    get:
+      tags: [Bookings]
+      operationId: searchBookings
+      summary: List bookings (maintenance process - find the affected bookings)
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - name: vehicleId
+          in: query
+          required: false
+          schema:
+            $ref: './common.yaml#/components/schemas/VehicleId'
+        - name: customerId
+          in: query
+          required: false
+          schema:
+            $ref: './common.yaml#/components/schemas/CustomerId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+      responses:
+        '200':
+          description: Matching bookings, ordered by pickupDateTime (at most 200).
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Booking'
+        '422':
+          $ref: './common.yaml#/components/responses/ValidationError'
+  /bookings/{bookingId}:
+    get:
+      tags: [Bookings]
+      operationId: getBooking
+      summary: Get a booking
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: The booking.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+              examples:
+                confirmed:
+                  $ref: '#/components/examples/BookingConfirmed'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+  /bookings/{bookingId}/cancel:
+    post:
+      tags: [Bookings]
+      operationId: cancelBooking
+      summary: Cancel a booking (B.3 step 6 - cancel message or no-show timer)
+      description: The booking becomes CANCELLED and its period is freed. No request body.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: Booking CANCELLED.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: './common.yaml#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          description: '`BOOKING_NOT_CONFIRMED` (already CANCELLED or CONVERTED) or `IDEMPOTENCY_KEY_REUSED`.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/booking-not-confirmed
+                title: Booking cannot be cancelled
+                status: 409
+                detail: Booking BKG-000001 is CONVERTED; only a CONFIRMED booking can be cancelled.
+                code: BOOKING_NOT_CONFIRMED
+                correlationId: demo-001
+  /bookings/{bookingId}/contract:
+    post:
+      tags: [Contracts]
+      operationId: createContract
+      summary: Pick-up - create the contract (B.3 step 8)
+      description: |
+        In one transaction: Contract ACTIVE and Booking CONVERTED.
+        `signedByEmployeeId` defaults to `X-Employee-Id`. A booking with driver needs driverEmployeeId.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/BookingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractCreate'
+            example:
+              startMileage: 15000
+              pickupInspection: No damage, fuel full.
+              signedByEmployeeId: EMP-000001
+      responses:
+        '201':
+          description: Contract ACTIVE; booking CONVERTED.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+            Location:
+              $ref: './common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contract'
+              examples:
+                active:
+                  $ref: '#/components/examples/ContractActive'
+        '400':
+          $ref: './common.yaml#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          description: '`CONTRACT_ALREADY_EXISTS`, `BOOKING_NOT_CONFIRMED` or `IDEMPOTENCY_KEY_REUSED`.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/contract-already-exists
+                title: Contract already exists
+                status: 409
+                detail: Booking BKG-000001 already has a contract.
+                code: CONTRACT_ALREADY_EXISTS
+                correlationId: demo-001
+        '422':
+          description: '`VALIDATION_ERROR` or `DRIVER_REQUIRED`.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+  /contracts/{contractId}:
+    get:
+      tags: [Contracts]
+      operationId: getContract
+      summary: Get a contract
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ContractId'
+      responses:
+        '200':
+          description: The contract.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contract'
+              examples:
+                active:
+                  $ref: '#/components/examples/ContractActive'
+        '404':
+          $ref: '#/components/responses/ContractNotFound'
+  /contracts/{contractId}/return:
+    post:
+      tags: [Contracts]
+      operationId: returnVehicle
+      summary: Return - close the contract (B.3 step 11)
+      description: '`damage` in the answer drives the BPMN gateway "dégât ?" (maintenance or release).'
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ContractId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractReturn'
+            example:
+              endMileage: 15620
+              returnInspection: Dented front-left door.
+              damage: true
+      responses:
+        '200':
+          description: Contract CLOSED.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contract'
+        '400':
+          $ref: './common.yaml#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/ContractNotFound'
+        '409':
+          description: '`CONTRACT_NOT_ACTIVE` or `IDEMPOTENCY_KEY_REUSED`.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+        '422':
+          description: '`VALIDATION_ERROR` or `INVALID_MILEAGE` (endMileage below startMileage).'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+components:
+  parameters:
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema:
+        $ref: './common.yaml#/components/schemas/BookingId'
+    ContractId:
+      name: contractId
+      in: path
+      required: true
+      schema:
+        $ref: './common.yaml#/components/schemas/ContractId'
+  responses:
+    BookingNotFound:
+      description: '`BOOKING_NOT_FOUND`'
+      headers:
+        X-Correlation-Id:
+          $ref: './common.yaml#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          example:
+            type: https://rentigo.tn/problems/booking-not-found
+            title: Booking not found
+            status: 404
+            detail: No booking with id BKG-999999.
+            code: BOOKING_NOT_FOUND
+            correlationId: demo-001
+    ContractNotFound:
+      description: '`CONTRACT_NOT_FOUND`'
+      headers:
+        X-Correlation-Id:
+          $ref: './common.yaml#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          example:
+            type: https://rentigo.tn/problems/contract-not-found
+            title: Contract not found
+            status: 404
+            detail: No contract with id CTR-999999.
+            code: CONTRACT_NOT_FOUND
+            correlationId: demo-001
+  schemas:
+    Channel:
+      type: string
+      enum: [AGENCY, AIRPORT, WEBSITE, PARTNER_API]
+    RentalType:
+      type: string
+      enum: [SHORT_TERM, LONG_TERM]
+    BookingStatus:
+      type: string
+      description: CONFIRMED on creation, CONVERTED at pick-up, CANCELLED on cancel or no-show.
+      enum: [CONFIRMED, CANCELLED, CONVERTED]
+    ContractStatus:
+      type: string
+      enum: [ACTIVE, CLOSED, CANCELLED]
+    BookingCreate:
+      type: object
+      required: [customerId, vehicleId, channel, pickupAgencyId, returnAgencyId, pickupDateTime, returnDateTime]
+      properties:
+        customerId:
+          $ref: './common.yaml#/components/schemas/CustomerId'
+        vehicleId:
+          $ref: './common.yaml#/components/schemas/VehicleId'
+        tariffId:
+          $ref: './common.yaml#/components/schemas/TariffId'
+        channel:
+          $ref: '#/components/schemas/Channel'
+        partnerReference:
+          type: string
+          maxLength: 50
+          description: Required when channel is PARTNER_API, forbidden otherwise. Unique.
+        pickupAgencyId:
+          $ref: './common.yaml#/components/schemas/AgencyId'
+        returnAgencyId:
+          $ref: './common.yaml#/components/schemas/AgencyId'
+        pickupDateTime:
+          $ref: './common.yaml#/components/schemas/DateTime'
+        returnDateTime:
+          $ref: './common.yaml#/components/schemas/DateTime'
+        rentalType:
+          allOf:
+            - $ref: '#/components/schemas/RentalType'
+          default: SHORT_TERM
+        withDriver:
+          type: boolean
+          default: false
+        estimatedPrice:
+          $ref: './common.yaml#/components/schemas/Money'
+    Booking:
+      type: object
+      required: [bookingId, customerId, vehicleId, channel, pickupAgencyId, returnAgencyId,
+                 pickupDateTime, returnDateTime, availableAgainAt, rentalType, withDriver, status, agencyId,
+                 createdAt]
+      properties:
+        bookingId:
+          $ref: './common.yaml#/components/schemas/BookingId'
+        customerId:
+          $ref: './common.yaml#/components/schemas/CustomerId'
+        vehicleId:
+          $ref: './common.yaml#/components/schemas/VehicleId'
+        tariffId:
+          type: string
+          nullable: true
+        channel:
+          $ref: '#/components/schemas/Channel'
+        partnerReference:
+          type: string
+          nullable: true
+        pickupAgencyId:
+          $ref: './common.yaml#/components/schemas/AgencyId'
+        returnAgencyId:
+          $ref: './common.yaml#/components/schemas/AgencyId'
+        pickupDateTime:
+          type: string
+          format: date-time
+        returnDateTime:
+          type: string
+          format: date-time
+        availableAgainAt:
+          type: string
+          format: date-time
+          description: returnDateTime + 2 h preparation buffer; the vehicle cannot be picked up again before.
+        rentalType:
+          $ref: '#/components/schemas/RentalType'
+        withDriver:
+          type: boolean
+        estimatedPrice:
+          type: object
+          nullable: true
+          properties:
+            amount:
+              type: number
+            currency:
+              type: string
+        status:
+          $ref: '#/components/schemas/BookingStatus'
+        agencyId:
+          $ref: './common.yaml#/components/schemas/AgencyId'
+        createdByEmployeeId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    ContractCreate:
+      type: object
+      required: [startMileage, pickupInspection]
+      properties:
+        startMileage:
+          type: integer
+          minimum: 0
+        pickupInspection:
+          type: string
+        actualPickupDateTime:
+          $ref: './common.yaml#/components/schemas/DateTime'
+        signedByEmployeeId:
+          $ref: './common.yaml#/components/schemas/EmployeeId'
+        driverEmployeeId:
+          $ref: './common.yaml#/components/schemas/EmployeeId'
+    ContractReturn:
+      type: object
+      required: [endMileage, returnInspection, damage]
+      properties:
+        endMileage:
+          type: integer
+          minimum: 0
+        returnInspection:
+          type: string
+        damage:
+          type: boolean
+        actualReturnDateTime:
+          $ref: './common.yaml#/components/schemas/DateTime'
+    Contract:
+      type: object
+      required: [contractId, bookingId, customerId, vehicleId, signedAt, signedByEmployeeId,
+                 actualPickupDateTime, startMileage, pickupInspection, status]
+      properties:
+        contractId:
+          $ref: './common.yaml#/components/schemas/ContractId'
+        bookingId:
+          $ref: './common.yaml#/components/schemas/BookingId'
+        customerId:
+          $ref: './common.yaml#/components/schemas/CustomerId'
+        vehicleId:
+          $ref: './common.yaml#/components/schemas/VehicleId'
+        signedAt:
+          type: string
+          format: date-time
+        signedByEmployeeId:
+          $ref: './common.yaml#/components/schemas/EmployeeId'
+        driverEmployeeId:
+          type: string
+          nullable: true
+        actualPickupDateTime:
+          type: string
+          format: date-time
+        actualReturnDateTime:
+          type: string
+          format: date-time
+          nullable: true
+        startMileage:
+          type: integer
+        endMileage:
+          type: integer
+          nullable: true
+        pickupInspection:
+          type: string
+        returnInspection:
+          type: string
+          nullable: true
+        damage:
+          type: boolean
+          nullable: true
+        status:
+          $ref: '#/components/schemas/ContractStatus'
+  examples:
+    BookingConfirmed:
+      value:
+        bookingId: BKG-000002
+        customerId: CUS-000001
+        vehicleId: VEH-000001
+        tariffId: null
+        channel: WEBSITE
+        partnerReference: null
+        pickupAgencyId: AGY-003
+        returnAgencyId: AGY-004
+        pickupDateTime: '2027-01-10T08:00:00.000Z'
+        returnDateTime: '2027-01-14T17:00:00.000Z'
+        availableAgainAt: '2027-01-14T19:00:00.000Z'
+        rentalType: SHORT_TERM
+        withDriver: false
+        estimatedPrice:
+          amount: 530
+          currency: TND
+        status: CONFIRMED
+        agencyId: AGY-003
+        createdByEmployeeId: null
+        createdAt: '2026-12-06T21:00:00.000Z'
+    ContractActive:
+      value:
+        contractId: CTR-000001
+        bookingId: BKG-000002
+        customerId: CUS-000001
+        vehicleId: VEH-000001
+        signedAt: '2027-01-10T08:05:00.000Z'
+        signedByEmployeeId: EMP-000001
+        driverEmployeeId: null
+        actualPickupDateTime: '2027-01-10T08:05:00.000Z'
+        actualReturnDateTime: null
+        startMileage: 15000
+        endMileage: null
+        pickupInspection: No damage, fuel full.
+        returnInspection: null
+        damage: null
+        status: ACTIVE
