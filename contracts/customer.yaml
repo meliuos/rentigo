@@ -1,0 +1,318 @@
+openapi: 3.0.3
+info:
+  title: Rentigo - Customer Repository
+  version: 1.0.0
+  description: |
+    Single source of customer identity; owns `customer_db`. Exposed through ESB 1.
+    Implementation: `services/customer-repository` (port 8081).
+
+    One customer record per identity document (C.1 rule, UNIQUE (idDocumentType, idDocumentNumber)).
+    Used by the rental process: step 2 searches by identity document, step 3b creates the customer
+    when the search returns `[]`.
+servers:
+  - url: http://localhost:8081
+    description: Customer Repository (direct)
+security: []  # internal service, reachable only through ESB 1; authentication is done at the API gateway
+tags:
+  - name: Customers
+    description: Customer identity
+paths:
+  /customers:
+    get:
+      tags: [Customers]
+      operationId: searchCustomers
+      summary: Find a customer by identity document
+      description: Returns `[]` when the customer is unknown, one element otherwise (BPMN gateway "client connu ?").
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - name: idDocument
+          in: query
+          required: true
+          description: Identity document number.
+          schema:
+            type: string
+            maxLength: 30
+          example: '08123456'
+        - name: idDocumentType
+          in: query
+          required: false
+          description: Narrows the search when two document types share the same number.
+          schema:
+            $ref: '#/components/schemas/IdDocumentType'
+      responses:
+        '200':
+          description: Matching customers (0 or 1 per document type).
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Customer'
+              example:
+                - customerId: CUS-000001
+                  type: INDIVIDUAL
+                  firstName: Ahmed
+                  lastName: Ben Salah
+                  companyName: null
+                  email: ahmed.bensalah@example.tn
+                  phone: '+21620123456'
+                  idDocumentType: CIN
+                  idDocumentNumber: '08123456'
+                  drivingLicenseNumber: TN-DL-551203
+                  licenseExpiry: '2030-05-31'
+                  address: 12 rue de Marseille, Tunis
+                  nationality: TN
+                  createdAt: '2026-12-06T20:56:20.000Z'
+        '422':
+          $ref: './common.yaml#/components/responses/ValidationError'
+    post:
+      tags: [Customers]
+      operationId: createCustomer
+      summary: Create a customer, or return the existing one
+      description: |
+        201 with the new customer. If a customer already has this idDocumentType and
+        idDocumentNumber, nothing is created and 200 returns the existing customer unchanged.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerCreate'
+            examples:
+              individual:
+                value:
+                  type: INDIVIDUAL
+                  firstName: Ahmed
+                  lastName: Ben Salah
+                  email: ahmed.bensalah@example.tn
+                  phone: '+21620123456'
+                  idDocumentType: CIN
+                  idDocumentNumber: '08123456'
+                  drivingLicenseNumber: TN-DL-551203
+                  licenseExpiry: '2030-05-31'
+                  address: 12 rue de Marseille, Tunis
+                  nationality: TN
+              company:
+                value:
+                  type: COMPANY
+                  companyName: Sahel Consulting SARL
+                  email: contact@sahel-consulting.tn
+                  phone: '+21673456789'
+                  idDocumentType: TAX_ID
+                  idDocumentNumber: 1234567ABM000
+      responses:
+        '201':
+          description: Customer created.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+            Location:
+              $ref: './common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+              examples:
+                ahmed:
+                  $ref: '#/components/examples/Ahmed'
+        '200':
+          description: A customer with this identity document already exists; it is returned unchanged.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+            Location:
+              $ref: './common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+              examples:
+                ahmed:
+                  $ref: '#/components/examples/Ahmed'
+        '400':
+          $ref: './common.yaml#/components/responses/BadRequest'
+        '409':
+          description: |
+            `EMAIL_ALREADY_USED` (another customer has this email) or `IDEMPOTENCY_KEY_REUSED`.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/email-already-used
+                title: Email already used
+                status: 409
+                detail: Another customer already uses this email address.
+                code: EMAIL_ALREADY_USED
+                correlationId: demo-001
+                constraint: customer_email_unique
+        '422':
+          $ref: './common.yaml#/components/responses/ValidationError'
+  /customers/{customerId}:
+    get:
+      tags: [Customers]
+      operationId: getCustomer
+      summary: Get a customer
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            $ref: './common.yaml#/components/schemas/CustomerId'
+      responses:
+        '200':
+          description: The customer.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+              examples:
+                ahmed:
+                  $ref: '#/components/examples/Ahmed'
+        '404':
+          description: '`CUSTOMER_NOT_FOUND`'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/customer-not-found
+                title: Customer not found
+                status: 404
+                detail: No customer with id CUS-999999.
+                code: CUSTOMER_NOT_FOUND
+                correlationId: demo-001
+components:
+  schemas:
+    CustomerType:
+      type: string
+      enum: [INDIVIDUAL, COMPANY]
+    IdDocumentType:
+      type: string
+      enum: [CIN, PASSPORT, TAX_ID]
+    CustomerCreate:
+      type: object
+      description: |
+        INDIVIDUAL needs firstName and lastName; COMPANY needs companyName.
+        A CIN number has 8 digits. drivingLicenseNumber and licenseExpiry go together.
+      required: [phone, idDocumentType, idDocumentNumber]
+      properties:
+        type:
+          allOf:
+            - $ref: '#/components/schemas/CustomerType'
+          default: INDIVIDUAL
+        firstName:
+          type: string
+          maxLength: 80
+        lastName:
+          type: string
+          maxLength: 80
+        companyName:
+          type: string
+          maxLength: 150
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Unique across customers (case-insensitive).
+        phone:
+          type: string
+          pattern: '^\+?[0-9 ]{8,20}$'
+        idDocumentType:
+          $ref: '#/components/schemas/IdDocumentType'
+        idDocumentNumber:
+          type: string
+          maxLength: 30
+        drivingLicenseNumber:
+          type: string
+          maxLength: 30
+        licenseExpiry:
+          type: string
+          format: date
+        address:
+          type: string
+          maxLength: 255
+        nationality:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          description: ISO 3166-1 alpha-2 country code.
+    Customer:
+      type: object
+      description: Every field is present; fields without a value are null.
+      required: [customerId, type, phone, idDocumentType, idDocumentNumber, createdAt]
+      properties:
+        customerId:
+          $ref: './common.yaml#/components/schemas/CustomerId'
+        type:
+          $ref: '#/components/schemas/CustomerType'
+        firstName:
+          type: string
+          nullable: true
+        lastName:
+          type: string
+          nullable: true
+        companyName:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        phone:
+          type: string
+        idDocumentType:
+          $ref: '#/components/schemas/IdDocumentType'
+        idDocumentNumber:
+          type: string
+        drivingLicenseNumber:
+          type: string
+          nullable: true
+        licenseExpiry:
+          type: string
+          format: date
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        nationality:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+  examples:
+    Ahmed:
+      value:
+        customerId: CUS-000001
+        type: INDIVIDUAL
+        firstName: Ahmed
+        lastName: Ben Salah
+        companyName: null
+        email: ahmed.bensalah@example.tn
+        phone: '+21620123456'
+        idDocumentType: CIN
+        idDocumentNumber: '08123456'
+        drivingLicenseNumber: TN-DL-551203
+        licenseExpiry: '2030-05-31'
+        address: 12 rue de Marseille, Tunis
+        nationality: TN
+        createdAt: '2026-12-06T20:56:20.000Z'

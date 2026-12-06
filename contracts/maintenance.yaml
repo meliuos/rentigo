@@ -1,0 +1,301 @@
+openapi: 3.0.3
+info:
+  title: Rentigo - Maintenance Service
+  version: 1.0.0
+  description: |
+    Owns MaintenanceOrder (`maintenance_db`). Exposed through ESB 2. Suggested port: 8084.
+    The maintenance process opens an order, then closes it after repair and check. The process
+    (not this service) blocks and releases the vehicle through the Fleet Service on ESB 1.
+    A vehicle has at most one OPEN order at a time.
+servers:
+  - url: http://localhost:8084
+    description: Maintenance Service (direct)
+security: []  # internal service, reachable only through ESB 2; authentication is done at the API gateway
+tags:
+  - name: MaintenanceOrders
+    description: Repairs and services of a vehicle
+paths:
+  /maintenance-orders:
+    post:
+      tags: [MaintenanceOrders]
+      operationId: openMaintenanceOrder
+      summary: Open a maintenance order (B.4 step 2)
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenanceOrderCreate'
+            example:
+              vehicleId: VEH-000001
+              type: RETURN_DAMAGE
+              description: Dented front-left door.
+              agencyId: AGY-001
+              openedByEmployeeId: EMP-000001
+              contractId: CTR-000001
+              processInstanceId: 7f1c2d3e-0000-11ef-9a1b-0242ac120002
+      responses:
+        '201':
+          description: Order created with status OPEN.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+            Location:
+              $ref: './common.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceOrder'
+              examples:
+                open:
+                  $ref: '#/components/examples/OrderOpen'
+        '400':
+          $ref: './common.yaml#/components/responses/BadRequest'
+        '409':
+          description: '`OPEN_ORDER_EXISTS` (the vehicle already has an OPEN order) or `IDEMPOTENCY_KEY_REUSED`.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/open-order-exists
+                title: Open order exists
+                status: 409
+                detail: Vehicle VEH-000001 already has an open maintenance order.
+                code: OPEN_ORDER_EXISTS
+                correlationId: demo-001
+                constraint: mnt_one_open_order_per_vehicle
+        '422':
+          $ref: './common.yaml#/components/responses/ValidationError'
+  /maintenance-orders/{orderId}:
+    get:
+      tags: [MaintenanceOrders]
+      operationId: getMaintenanceOrder
+      summary: Get a maintenance order
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: The order.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceOrder'
+              examples:
+                open:
+                  $ref: '#/components/examples/OrderOpen'
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
+    put:
+      tags: [MaintenanceOrders]
+      operationId: closeMaintenanceOrder
+      summary: Close a maintenance order (B.4 step 9)
+      description: |
+        Sets the order to CLOSED with the report and the cost. Sending the same close again
+        answers 200 with the order unchanged (idempotent PUT).
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenanceOrderClose'
+            example:
+              status: CLOSED
+              report: Door panel replaced and painted. Check passed.
+              cost:
+                amount: 650
+                currency: TND
+              mechanicEmployeeId: EMP-000007
+      responses:
+        '200':
+          description: Order CLOSED.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceOrder'
+              examples:
+                closed:
+                  $ref: '#/components/examples/OrderClosed'
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
+        '409':
+          description: '`ORDER_NOT_OPEN` (the order is CANCELLED, or CLOSED with other values).'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+        '422':
+          $ref: './common.yaml#/components/responses/ValidationError'
+components:
+  parameters:
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema:
+        $ref: './common.yaml#/components/schemas/MaintenanceOrderId'
+  responses:
+    OrderNotFound:
+      description: '`MAINTENANCE_ORDER_NOT_FOUND`'
+      headers:
+        X-Correlation-Id:
+          $ref: './common.yaml#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          example:
+            type: https://rentigo.tn/problems/maintenance-order-not-found
+            title: Maintenance order not found
+            status: 404
+            detail: No maintenance order with id MNT-999999.
+            code: MAINTENANCE_ORDER_NOT_FOUND
+            correlationId: demo-001
+  schemas:
+    MaintenanceType:
+      type: string
+      description: |
+        RETURN_DAMAGE: call activity from the rental process (contractId required).
+        SCHEDULED_SERVICE: start form filled by a mechanic.
+        POST_ACCIDENT: message start after an accident.
+      enum: [RETURN_DAMAGE, SCHEDULED_SERVICE, POST_ACCIDENT]
+    MaintenanceStatus:
+      type: string
+      enum: [OPEN, CLOSED, CANCELLED]
+    MaintenanceOrderCreate:
+      type: object
+      required: [vehicleId, type, description, agencyId]
+      properties:
+        vehicleId:
+          $ref: './common.yaml#/components/schemas/VehicleId'
+        type:
+          $ref: '#/components/schemas/MaintenanceType'
+        description:
+          type: string
+        agencyId:
+          $ref: './common.yaml#/components/schemas/AgencyId'
+        openedByEmployeeId:
+          $ref: './common.yaml#/components/schemas/EmployeeId'
+        contractId:
+          $ref: './common.yaml#/components/schemas/ContractId'
+        processInstanceId:
+          type: string
+          maxLength: 64
+          description: Camunda process instance, for traceability.
+    MaintenanceOrderClose:
+      type: object
+      required: [status, report, cost]
+      properties:
+        status:
+          type: string
+          enum: [CLOSED]
+        report:
+          type: string
+        cost:
+          $ref: './common.yaml#/components/schemas/Money'
+        mechanicEmployeeId:
+          $ref: './common.yaml#/components/schemas/EmployeeId'
+    MaintenanceOrder:
+      type: object
+      required: [orderId, vehicleId, type, description, agencyId, status, openedAt]
+      properties:
+        orderId:
+          $ref: './common.yaml#/components/schemas/MaintenanceOrderId'
+        vehicleId:
+          $ref: './common.yaml#/components/schemas/VehicleId'
+        type:
+          $ref: '#/components/schemas/MaintenanceType'
+        description:
+          type: string
+        agencyId:
+          $ref: './common.yaml#/components/schemas/AgencyId'
+        openedByEmployeeId:
+          type: string
+          nullable: true
+        mechanicEmployeeId:
+          type: string
+          nullable: true
+        contractId:
+          type: string
+          nullable: true
+        processInstanceId:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/MaintenanceStatus'
+        openedAt:
+          type: string
+          format: date-time
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+        cost:
+          type: object
+          nullable: true
+          properties:
+            amount:
+              type: number
+            currency:
+              type: string
+        report:
+          type: string
+          nullable: true
+  examples:
+    OrderOpen:
+      value:
+        orderId: MNT-000002
+        vehicleId: VEH-000001
+        type: RETURN_DAMAGE
+        description: Dented front-left door.
+        agencyId: AGY-001
+        openedByEmployeeId: EMP-000001
+        mechanicEmployeeId: null
+        contractId: CTR-000001
+        processInstanceId: 7f1c2d3e-0000-11ef-9a1b-0242ac120002
+        status: OPEN
+        openedAt: '2027-01-14T17:10:00.000Z'
+        closedAt: null
+        cost: null
+        report: null
+    OrderClosed:
+      value:
+        orderId: MNT-000002
+        vehicleId: VEH-000001
+        type: RETURN_DAMAGE
+        description: Dented front-left door.
+        agencyId: AGY-001
+        openedByEmployeeId: EMP-000001
+        mechanicEmployeeId: EMP-000007
+        contractId: CTR-000001
+        processInstanceId: 7f1c2d3e-0000-11ef-9a1b-0242ac120002
+        status: CLOSED
+        openedAt: '2027-01-14T17:10:00.000Z'
+        closedAt: '2027-01-15T15:30:00.000Z'
+        cost:
+          amount: 650
+          currency: TND
+        report: Door panel replaced and painted. Check passed.

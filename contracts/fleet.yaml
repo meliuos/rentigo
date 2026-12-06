@@ -1,0 +1,266 @@
+openapi: 3.0.3
+info:
+  title: Rentigo - Fleet Service
+  version: 1.0.0
+  description: |
+    Owns Agency, Vehicle, Tariff and Transfer (`fleet_db`). Exposed through ESB 1. Suggested port: 8082.
+    The Fleet Service is the only writer of Vehicle.status.
+
+    Vehicle.status in the PoC is the physical state of the car: AVAILABLE, RENTED or IN_MAINTENANCE.
+    BOOKED and IN_TRANSFER exist in `fleet_db` but are not set in the PoC: a car can have several
+    future bookings, and overlaps are refused by the Booking Service (exclusion constraint).
+
+    Allowed transitions (anything else: 409 `INVALID_STATUS_TRANSITION`; same status again: 200, no change):
+    - AVAILABLE -> RENTED (pick-up) or IN_MAINTENANCE (scheduled service, accident)
+    - RENTED -> AVAILABLE (return without damage) or IN_MAINTENANCE (return with damage)
+    - IN_MAINTENANCE -> AVAILABLE (maintenance closed)
+servers:
+  - url: http://localhost:8082
+    description: Fleet Service (direct)
+security: []  # internal service, reachable only through ESB 1; authentication is done at the API gateway
+tags:
+  - name: Vehicles
+    description: Vehicles and their status
+paths:
+  /vehicles/availability:
+    get:
+      tags: [Vehicles]
+      operationId: listBookableVehicles
+      summary: List the vehicles that can be booked
+      description: |
+        Returns the vehicles whose status is not IN_MAINTENANCE nor IN_TRANSFER, filtered by the
+        given criteria. Whether the period is free is decided by the Booking Service.
+        Called by the Booking Service before each booking with vehicleId, pickupDateTime and
+        returnDateTime: the vehicle is bookable when it is in the answer.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - name: vehicleId
+          in: query
+          required: false
+          schema:
+            $ref: './common.yaml#/components/schemas/VehicleId'
+        - name: agencyId
+          in: query
+          required: false
+          schema:
+            $ref: './common.yaml#/components/schemas/AgencyId'
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/VehicleCategory'
+        - name: pickupDateTime
+          in: query
+          required: false
+          description: Accepted for the caller's convenience; not used to filter in the PoC.
+          schema:
+            $ref: './common.yaml#/components/schemas/DateTime'
+        - name: returnDateTime
+          in: query
+          required: false
+          description: Accepted for the caller's convenience; not used to filter in the PoC.
+          schema:
+            $ref: './common.yaml#/components/schemas/DateTime'
+      responses:
+        '200':
+          description: Bookable vehicles (possibly empty).
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Vehicle'
+              example:
+                - vehicleId: VEH-000001
+                  plateNumber: 215 TU 4821
+                  vin: VF1RJA00X68123451
+                  brand: Renault
+                  model: Clio
+                  category: ECONOMY
+                  fuelType: PETROL
+                  transmission: MANUAL
+                  seats: 5
+                  mileage: 15000
+                  status: AVAILABLE
+                  currentAgencyId: AGY-001
+                  updatedAt: '2026-12-06T21:00:00.000Z'
+        '422':
+          $ref: './common.yaml#/components/responses/ValidationError'
+  /vehicles/{vehicleId}:
+    get:
+      tags: [Vehicles]
+      operationId: getVehicle
+      summary: Get a vehicle and its current status
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/VehicleId'
+      responses:
+        '200':
+          description: The vehicle.
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+              examples:
+                clio:
+                  $ref: '#/components/examples/Clio'
+        '404':
+          $ref: '#/components/responses/VehicleNotFound'
+  /vehicles/{vehicleId}/status:
+    put:
+      tags: [Vehicles]
+      operationId: setVehicleStatus
+      summary: Change the status of a vehicle
+      description: 'Idempotent (PUT): setting the current status again changes nothing and answers 200.'
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - $ref: '#/components/parameters/VehicleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusChange'
+            example:
+              status: IN_MAINTENANCE
+              reason: MAINTENANCE_OPENED
+              referenceId: MNT-000002
+      responses:
+        '200':
+          description: Status changed (or already at this status).
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '404':
+          $ref: '#/components/responses/VehicleNotFound'
+        '409':
+          description: '`INVALID_STATUS_TRANSITION`'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/problems/invalid-status-transition
+                title: Invalid status transition
+                status: 409
+                detail: Vehicle VEH-000001 cannot go from IN_MAINTENANCE to RENTED.
+                code: INVALID_STATUS_TRANSITION
+                correlationId: demo-001
+        '422':
+          $ref: './common.yaml#/components/responses/ValidationError'
+components:
+  parameters:
+    VehicleId:
+      name: vehicleId
+      in: path
+      required: true
+      schema:
+        $ref: './common.yaml#/components/schemas/VehicleId'
+  responses:
+    VehicleNotFound:
+      description: '`VEHICLE_NOT_FOUND`'
+      headers:
+        X-Correlation-Id:
+          $ref: './common.yaml#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          example:
+            type: https://rentigo.tn/problems/vehicle-not-found
+            title: Vehicle not found
+            status: 404
+            detail: No vehicle with id VEH-999999.
+            code: VEHICLE_NOT_FOUND
+            correlationId: demo-001
+  schemas:
+    VehicleStatus:
+      type: string
+      description: BOOKED and IN_TRANSFER exist in fleet_db but are not set in the PoC.
+      enum: [AVAILABLE, BOOKED, RENTED, IN_MAINTENANCE, IN_TRANSFER]
+    VehicleCategory:
+      type: string
+      enum: [ECONOMY, COMPACT, SEDAN, SUV, VAN]
+    StatusChange:
+      type: object
+      required: [status, reason]
+      properties:
+        status:
+          type: string
+          enum: [AVAILABLE, RENTED, IN_MAINTENANCE]
+        reason:
+          type: string
+          enum: [PICKUP, RETURN, MAINTENANCE_OPENED, MAINTENANCE_CLOSED]
+        referenceId:
+          type: string
+          description: Contract (CTR-...) or maintenance order (MNT-...) behind the change, for the logs.
+    Vehicle:
+      type: object
+      required: [vehicleId, plateNumber, vin, brand, model, category, fuelType, transmission, seats,
+                 mileage, status, currentAgencyId, updatedAt]
+      properties:
+        vehicleId:
+          $ref: './common.yaml#/components/schemas/VehicleId'
+        plateNumber:
+          type: string
+          pattern: '^[0-9]{1,3} TU [0-9]{1,4}$'
+        vin:
+          type: string
+          pattern: '^[A-HJ-NPR-Z0-9]{17}$'
+        brand:
+          type: string
+        model:
+          type: string
+        category:
+          $ref: '#/components/schemas/VehicleCategory'
+        fuelType:
+          type: string
+          enum: [PETROL, DIESEL, HYBRID, ELECTRIC]
+        transmission:
+          type: string
+          enum: [MANUAL, AUTOMATIC]
+        seats:
+          type: integer
+          minimum: 2
+          maximum: 9
+        mileage:
+          type: integer
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/VehicleStatus'
+        currentAgencyId:
+          $ref: './common.yaml#/components/schemas/AgencyId'
+        updatedAt:
+          type: string
+          format: date-time
+  examples:
+    Clio:
+      value:
+        vehicleId: VEH-000001
+        plateNumber: 215 TU 4821
+        vin: VF1RJA00X68123451
+        brand: Renault
+        model: Clio
+        category: ECONOMY
+        fuelType: PETROL
+        transmission: MANUAL
+        seats: 5
+        mileage: 15000
+        status: AVAILABLE
+        currentAgencyId: AGY-001
+        updatedAt: '2026-12-06T21:00:00.000Z'
