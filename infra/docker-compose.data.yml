@@ -1,0 +1,29 @@
+# Extract for the main docker-compose (Mootez): PostgreSQL with the 4 databases + Booking Service.
+# Standalone test: docker compose -f infra/docker-compose.data.yml up --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "psql -U postgres -d maintenance_db -c 'SELECT 1 FROM maintenance_order LIMIT 1'"]
+      interval: 5s
+      retries: 20
+
+  booking-service:
+    build: ../services/booking-service
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/booking_db
+      # Fleet Service through ESB 1 once it exists; FLEET_CHECK=disabled to run without it
+      FLEET_URL: http://fleet-service:8082
+      FLEET_CHECK: disabled
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
