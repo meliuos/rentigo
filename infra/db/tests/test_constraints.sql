@@ -79,6 +79,11 @@ SELECT pg_temp.expect_refused('Double booking, overlapping period (EXCLUDE)',
                            pickup_date_time, return_date_time, agency_id)
        VALUES ('CUS-000002', 'VEH-000002', 'AGY-001', 'AGY-001', 'PARTNER_API', 'TRV-1',
                '2026-12-22T10:00:00+01:00', '2026-12-26T10:00:00+01:00', 'AGY-001')$q$, '23P01');
+SELECT pg_temp.expect_refused('Pick-up 1 h after previous return, inside the 2 h buffer (EXCLUDE)',
+    $q$INSERT INTO booking (customer_id, vehicle_id, pickup_agency_id, return_agency_id, channel,
+                           pickup_date_time, return_date_time, agency_id)
+       VALUES ('CUS-000002', 'VEH-000002', 'AGY-001', 'AGY-001', 'WEBSITE',
+               '2026-12-23T10:00:00+01:00', '2026-12-26T10:00:00+01:00', 'AGY-001')$q$, '23P01');
 SELECT pg_temp.expect_refused('Return before pick-up (CHECK)',
     $q$INSERT INTO booking (customer_id, vehicle_id, pickup_agency_id, return_agency_id, channel,
                            pickup_date_time, return_date_time, agency_id)

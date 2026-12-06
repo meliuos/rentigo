@@ -31,7 +31,8 @@ function fromDatabaseError(err) {
   switch (err.code) {
     case '23P01':
       return new Problem(409, 'VEHICLE_UNAVAILABLE', 'Vehicle unavailable',
-        'The vehicle already has an active booking that overlaps this period.', { constraint: err.constraint });
+        'The vehicle already has an active booking that overlaps this period, including the 2 h preparation after each return.',
+        { constraint: err.constraint });
     case '23505':
       return new Problem(409, 'DUPLICATE', 'Duplicate value',
         `A record with the same unique value already exists (${err.constraint}).`, { constraint: err.constraint });

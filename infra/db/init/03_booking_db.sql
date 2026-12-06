@@ -18,7 +18,9 @@ CREATE TABLE booking (
     partner_reference      VARCHAR(50),
     pickup_date_time       TIMESTAMPTZ   NOT NULL,
     return_date_time       TIMESTAMPTZ   NOT NULL,
-    rental_type            VARCHAR(10)   NOT NULL DEFAULT 'SHORT_TERM',
+    -- Return + preparation buffer (inspection, cleaning, fuel, late return), set by trigger
+    available_again_at     TIMESTAMPTZ   NOT NULL,
+    rental_type           VARCHAR(10)   NOT NULL DEFAULT 'SHORT_TERM',
     with_driver            BOOLEAN       NOT NULL DEFAULT false,
     estimated_price        NUMERIC(10,3),
     currency               CHAR(3)       NOT NULL DEFAULT 'TND',
@@ -39,16 +41,30 @@ CREATE TABLE booking (
     CONSTRAINT booking_partner_ref      CHECK ((channel = 'PARTNER_API') = (partner_reference IS NOT NULL)),
     CONSTRAINT booking_desk_employee    CHECK (channel NOT IN ('AGENCY', 'AIRPORT') OR created_by_employee_id IS NOT NULL),
     CONSTRAINT booking_period           CHECK (return_date_time > pickup_date_time),
+    CONSTRAINT booking_buffer_after     CHECK (available_again_at >= return_date_time),
     CONSTRAINT booking_rental_values    CHECK (rental_type IN ('SHORT_TERM', 'LONG_TERM')),
     CONSTRAINT booking_price_positive   CHECK (estimated_price IS NULL OR estimated_price >= 0),
     CONSTRAINT booking_currency_values  CHECK (currency = 'TND'),
     CONSTRAINT booking_status_values    CHECK (status IN ('CONFIRMED', 'CANCELLED', 'CONVERTED')),
-    -- 0 double bookings: two active bookings of one vehicle can never overlap in time
+    -- 0 double bookings: two active bookings of one vehicle can never overlap in time,
+    -- preparation buffer included
     CONSTRAINT booking_no_double_booking EXCLUDE USING gist (
         vehicle_id WITH =,
-        tstzrange(pickup_date_time, return_date_time, '[)') WITH &&)
+        tstzrange(pickup_date_time, available_again_at, '[)') WITH &&)
         WHERE (status IN ('CONFIRMED', 'CONVERTED'))
 );
+
+-- timestamptz + interval is not IMMUTABLE, so it cannot sit in the constraint itself:
+-- the trigger stores it, and every insert or change of dates recomputes it.
+CREATE FUNCTION set_available_again_at() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.available_again_at := NEW.return_date_time + interval '2 hours';
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER booking_available_again_at
+    BEFORE INSERT OR UPDATE OF return_date_time, available_again_at ON booking
+    FOR EACH ROW EXECUTE FUNCTION set_available_again_at();
 
 CREATE INDEX booking_vehicle_status_idx ON booking (vehicle_id, status);
 CREATE INDEX booking_customer_idx ON booking (customer_id);
