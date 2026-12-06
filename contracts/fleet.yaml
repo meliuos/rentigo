@@ -1,19 +1,22 @@
 openapi: 3.0.3
 info:
   title: Rentigo - Fleet Service
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    Owns Agency, Vehicle, Tariff and Transfer (`fleet_db`). Exposed through ESB 1. Suggested port: 8082.
+    Owns Agency, Vehicle, Tariff and Transfer (`fleet_db`). Exposed through ESB 1.
+    Implementation: `services/fleet-service` (port 8082), which also hosts the fake
+    Notification service (`POST /notifications`).
     The Fleet Service is the only writer of Vehicle.status.
 
     Vehicle.status in the PoC is the physical state of the car: AVAILABLE, RENTED or IN_MAINTENANCE.
-    BOOKED and IN_TRANSFER exist in `fleet_db` but are not set in the PoC: a car can have several
-    future bookings, and overlaps are refused by the Booking Service (exclusion constraint).
+    BOOKED and IN_TRANSFER exist in `fleet_db` but are not set by the PoC processes. Period overlaps
+    between bookings are refused by the Booking Service (exclusion constraint, 2 h buffer included).
 
     Allowed transitions (anything else: 409 `INVALID_STATUS_TRANSITION`; same status again: 200, no change):
     - AVAILABLE -> RENTED (pick-up) or IN_MAINTENANCE (scheduled service, accident)
     - RENTED -> AVAILABLE (return without damage) or IN_MAINTENANCE (return with damage)
     - IN_MAINTENANCE -> AVAILABLE (maintenance closed)
+    Status of the implementation: the transition check is not implemented yet (any status is accepted).
 servers:
   - url: http://localhost:8082
     description: Fleet Service (direct)
@@ -21,17 +24,19 @@ security: []  # internal service, reachable only through ESB 1; authentication i
 tags:
   - name: Vehicles
     description: Vehicles and their status
+  - name: Notifications
+    description: Fake Notification service (writes to a log file)
 paths:
   /vehicles/availability:
     get:
       tags: [Vehicles]
-      operationId: listBookableVehicles
-      summary: List the vehicles that can be booked
+      operationId: listAvailableVehicles
+      summary: List the vehicles whose status is AVAILABLE now
       description: |
-        Returns the vehicles whose status is not IN_MAINTENANCE nor IN_TRANSFER, filtered by the
-        given criteria. Whether the period is free is decided by the Booking Service.
-        Called by the Booking Service before each booking with vehicleId, pickupDateTime and
-        returnDateTime: the vehicle is bookable when it is in the answer.
+        Indicative read (flow F1). Returns the vehicles whose status is AVAILABLE, filtered by the
+        given criteria. Called by the Booking Service before each booking with vehicleId,
+        pickupDateTime and returnDateTime: the vehicle is bookable when it is in `vehicles`.
+        The dates are accepted but not used: the period is checked by the Booking Service.
       parameters:
         - $ref: './common.yaml#/components/parameters/CorrelationId'
         - name: vehicleId
@@ -52,48 +57,59 @@ paths:
         - name: pickupDateTime
           in: query
           required: false
-          description: Accepted for the caller's convenience; not used to filter in the PoC.
+          description: Accepted, not used.
           schema:
             $ref: './common.yaml#/components/schemas/DateTime'
         - name: returnDateTime
           in: query
           required: false
-          description: Accepted for the caller's convenience; not used to filter in the PoC.
+          description: Accepted, not used.
           schema:
             $ref: './common.yaml#/components/schemas/DateTime'
       responses:
         '200':
-          description: Bookable vehicles (possibly empty).
+          description: Available vehicles (possibly none).
           headers:
             X-Correlation-Id:
               $ref: './common.yaml#/components/headers/X-Correlation-Id'
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Vehicle'
+                type: object
+                required: [count, vehicles]
+                properties:
+                  count:
+                    type: integer
+                    minimum: 0
+                  vehicles:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Vehicle'
               example:
-                - vehicleId: VEH-000001
-                  plateNumber: 215 TU 4821
-                  vin: VF1RJA00X68123451
-                  brand: Renault
-                  model: Clio
-                  category: ECONOMY
-                  fuelType: PETROL
-                  transmission: MANUAL
-                  seats: 5
-                  mileage: 15000
-                  status: AVAILABLE
-                  currentAgencyId: AGY-001
-                  updatedAt: '2026-12-06T21:00:00.000Z'
-        '422':
-          $ref: './common.yaml#/components/responses/ValidationError'
+                count: 1
+                vehicles:
+                  - vehicleId: VEH-000001
+                    plateNumber: 215 TU 4821
+                    vin: VF1RJA00X68123451
+                    brand: Renault
+                    model: Clio
+                    category: ECONOMY
+                    fuelType: PETROL
+                    transmission: MANUAL
+                    seats: 5
+                    mileage: 15000
+                    agencyId: AGY-001
+                    status: AVAILABLE
+                    gpsDeviceId: GPS-0001
+                    lastPosition: null
+                    updatedAt: '2026-12-06T21:33:55.021Z'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /vehicles/{vehicleId}:
     get:
       tags: [Vehicles]
       operationId: getVehicle
-      summary: Get a vehicle and its current status
+      summary: Get a vehicle and its current status (any status)
       parameters:
         - $ref: './common.yaml#/components/parameters/CorrelationId'
         - $ref: '#/components/parameters/VehicleId'
@@ -112,12 +128,16 @@ paths:
                   $ref: '#/components/examples/Clio'
         '404':
           $ref: '#/components/responses/VehicleNotFound'
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
   /vehicles/{vehicleId}/status:
     put:
       tags: [Vehicles]
       operationId: setVehicleStatus
       summary: Change the status of a vehicle
-      description: 'Idempotent (PUT): setting the current status again changes nothing and answers 200.'
+      description: |
+        Idempotent (PUT): setting the current status again gives the same result, so Camunda can retry.
+        Each change is logged as a `VehicleStatusChanged` event in the common envelope.
       parameters:
         - $ref: './common.yaml#/components/parameters/CorrelationId'
         - $ref: './common.yaml#/components/parameters/AgencyId'
@@ -146,7 +166,7 @@ paths:
         '404':
           $ref: '#/components/responses/VehicleNotFound'
         '409':
-          description: '`INVALID_STATUS_TRANSITION`'
+          description: '`INVALID_STATUS_TRANSITION` (target rule, not implemented yet).'
           headers:
             X-Correlation-Id:
               $ref: './common.yaml#/components/headers/X-Correlation-Id'
@@ -155,14 +175,95 @@ paths:
               schema:
                 $ref: './common.yaml#/components/schemas/Problem'
               example:
-                type: https://rentigo.tn/problems/invalid-status-transition
+                type: https://rentigo.tn/errors/INVALID_STATUS_TRANSITION
                 title: Invalid status transition
                 status: 409
                 detail: Vehicle VEH-000001 cannot go from IN_MAINTENANCE to RENTED.
                 code: INVALID_STATUS_TRANSITION
                 correlationId: demo-001
         '422':
-          $ref: './common.yaml#/components/responses/ValidationError'
+          description: '`INVALID_STATUS`: status is missing or not a known value.'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/errors/INVALID_STATUS
+                title: Invalid status
+                status: 422
+                detail: status must be one of AVAILABLE, BOOKED, RENTED, IN_MAINTENANCE, IN_TRANSFER
+                code: INVALID_STATUS
+                correlationId: demo-001
+        '503':
+          $ref: '#/components/responses/DatabaseUnavailable'
+  /notifications:
+    post:
+      tags: [Notifications]
+      operationId: sendNotification
+      summary: Notify a customer (fake - B.4 step 4, affected bookings)
+      description: |
+        Writes the notification as one line in `logs/notifications.log` and answers 202.
+        With an Idempotency-Key, a retry returns the same notificationId and writes nothing
+        (kept in memory: lost when the service restarts).
+      parameters:
+        - $ref: './common.yaml#/components/parameters/CorrelationId'
+        - $ref: './common.yaml#/components/parameters/AgencyId'
+        - $ref: './common.yaml#/components/parameters/EmployeeId'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Optional here (fake service); recommended from Camunda.
+          schema:
+            type: string
+            maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Notification'
+            example:
+              customerId: CUS-000001
+              channel: EMAIL
+              subject: Your booking BKG-000002
+              message: The vehicle of your booking is in maintenance. Our agency will contact you.
+      responses:
+        '202':
+          description: Notification accepted (written to the log).
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notificationId, status]
+                properties:
+                  notificationId:
+                    type: string
+                    example: NOT-3f6c2b1e-8a4d-4c2e-9b7a-1d2e3f4a5b6c
+                  status:
+                    type: string
+                    enum: [QUEUED]
+        '422':
+          description: '`MESSAGE_REQUIRED`'
+          headers:
+            X-Correlation-Id:
+              $ref: './common.yaml#/components/headers/X-Correlation-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+              example:
+                type: https://rentigo.tn/errors/MESSAGE_REQUIRED
+                title: Missing message
+                status: 422
+                detail: message is required
+                code: MESSAGE_REQUIRED
+                correlationId: demo-001
 components:
   parameters:
     VehicleId:
@@ -170,7 +271,8 @@ components:
       in: path
       required: true
       schema:
-        $ref: './common.yaml#/components/schemas/VehicleId'
+        type: string
+        example: VEH-000001
   responses:
     VehicleNotFound:
       description: '`VEHICLE_NOT_FOUND`'
@@ -182,37 +284,53 @@ components:
           schema:
             $ref: './common.yaml#/components/schemas/Problem'
           example:
-            type: https://rentigo.tn/problems/vehicle-not-found
-            title: Vehicle not found
+            type: https://rentigo.tn/errors/VEHICLE_NOT_FOUND
+            title: Unknown vehicle
             status: 404
-            detail: No vehicle with id VEH-999999.
+            detail: No vehicle VEH-999999
             code: VEHICLE_NOT_FOUND
+            correlationId: demo-001
+    DatabaseUnavailable:
+      description: '`DATABASE_UNAVAILABLE`: fleet_db does not answer.'
+      headers:
+        X-Correlation-Id:
+          $ref: './common.yaml#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          example:
+            type: https://rentigo.tn/errors/DATABASE_UNAVAILABLE
+            title: Service unavailable
+            status: 503
+            detail: fleet_db does not answer
+            code: DATABASE_UNAVAILABLE
             correlationId: demo-001
   schemas:
     VehicleStatus:
       type: string
-      description: BOOKED and IN_TRANSFER exist in fleet_db but are not set in the PoC.
+      description: BOOKED and IN_TRANSFER exist in fleet_db but are not set by the PoC processes.
       enum: [AVAILABLE, BOOKED, RENTED, IN_MAINTENANCE, IN_TRANSFER]
     VehicleCategory:
       type: string
       enum: [ECONOMY, COMPACT, SEDAN, SUV, VAN]
     StatusChange:
       type: object
-      required: [status, reason]
+      required: [status]
       properties:
         status:
-          type: string
-          enum: [AVAILABLE, RENTED, IN_MAINTENANCE]
+          $ref: '#/components/schemas/VehicleStatus'
         reason:
           type: string
+          description: Optional, for the logs.
           enum: [PICKUP, RETURN, MAINTENANCE_OPENED, MAINTENANCE_CLOSED]
         referenceId:
           type: string
-          description: Contract (CTR-...) or maintenance order (MNT-...) behind the change, for the logs.
+          description: Optional, for the logs - contract (CTR-...) or maintenance order (MNT-...) behind the change.
     Vehicle:
       type: object
       required: [vehicleId, plateNumber, vin, brand, model, category, fuelType, transmission, seats,
-                 mileage, status, currentAgencyId, updatedAt]
+                 mileage, agencyId, status, updatedAt]
       properties:
         vehicleId:
           $ref: './common.yaml#/components/schemas/VehicleId'
@@ -241,13 +359,50 @@ components:
         mileage:
           type: integer
           minimum: 0
+        agencyId:
+          allOf:
+            - $ref: './common.yaml#/components/schemas/AgencyId'
+          description: Agency where the vehicle is now (current_agency_id in fleet_db).
         status:
           $ref: '#/components/schemas/VehicleStatus'
-        currentAgencyId:
-          $ref: './common.yaml#/components/schemas/AgencyId'
+        gpsDeviceId:
+          type: string
+          nullable: true
+        lastPosition:
+          type: object
+          nullable: true
+          description: Last GPS position, null when the vehicle never reported one.
+          required: [lat, lon, at]
+          properties:
+            lat:
+              type: number
+              minimum: -90
+              maximum: 90
+            lon:
+              type: number
+              minimum: -180
+              maximum: 180
+            at:
+              type: string
+              format: date-time
         updatedAt:
           type: string
           format: date-time
+    Notification:
+      type: object
+      required: [message]
+      properties:
+        customerId:
+          $ref: './common.yaml#/components/schemas/CustomerId'
+        channel:
+          type: string
+          enum: [EMAIL, SMS]
+          default: EMAIL
+        subject:
+          type: string
+        message:
+          type: string
+          minLength: 1
   examples:
     Clio:
       value:
@@ -261,6 +416,8 @@ components:
         transmission: MANUAL
         seats: 5
         mileage: 15000
+        agencyId: AGY-001
         status: AVAILABLE
-        currentAgencyId: AGY-001
-        updatedAt: '2026-12-06T21:00:00.000Z'
+        gpsDeviceId: GPS-0001
+        lastPosition: null
+        updatedAt: '2026-12-06T21:33:55.021Z'

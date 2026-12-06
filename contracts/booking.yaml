@@ -7,7 +7,8 @@ info:
     Implementation: `services/booking-service` (port 8083).
 
     - 0 double bookings: the exclusion constraint of `booking_db` refuses two CONFIRMED or
-      CONVERTED bookings of one vehicle that overlap in time (409 `VEHICLE_UNAVAILABLE`).
+      CONVERTED bookings of one vehicle that overlap in time, including a 2-hour preparation
+      buffer after each return (409 `VEHICLE_UNAVAILABLE`). `availableAgainAt` = returnDateTime + 2 h.
     - Before inserting, the service calls the Fleet Service (`GET /vehicles/availability`, see
       fleet.yaml) and refuses a vehicle that is not bookable (409 `VEHICLE_UNAVAILABLE`), or answers
       503 `FLEET_SERVICE_UNAVAILABLE` when the Fleet Service does not answer.
@@ -82,7 +83,7 @@ paths:
                 type: https://rentigo.tn/problems/vehicle-unavailable
                 title: Vehicle unavailable
                 status: 409
-                detail: The vehicle already has an active booking that overlaps this period.
+                detail: The vehicle already has an active booking that overlaps this period, including the 2 h preparation after each return.
                 code: VEHICLE_UNAVAILABLE
                 correlationId: demo-001
                 constraint: booking_no_double_booking
@@ -460,7 +461,8 @@ components:
     Booking:
       type: object
       required: [bookingId, customerId, vehicleId, channel, pickupAgencyId, returnAgencyId,
-                 pickupDateTime, returnDateTime, rentalType, withDriver, status, agencyId, createdAt]
+                 pickupDateTime, returnDateTime, availableAgainAt, rentalType, withDriver, status, agencyId,
+                 createdAt]
       properties:
         bookingId:
           $ref: './common.yaml#/components/schemas/BookingId'
@@ -486,6 +488,10 @@ components:
         returnDateTime:
           type: string
           format: date-time
+        availableAgainAt:
+          type: string
+          format: date-time
+          description: returnDateTime + 2 h preparation buffer; the vehicle cannot be picked up again before.
         rentalType:
           $ref: '#/components/schemas/RentalType'
         withDriver:
@@ -592,6 +598,7 @@ components:
         returnAgencyId: AGY-004
         pickupDateTime: '2027-01-10T08:00:00.000Z'
         returnDateTime: '2027-01-14T17:00:00.000Z'
+        availableAgainAt: '2027-01-14T19:00:00.000Z'
         rentalType: SHORT_TERM
         withDriver: false
         estimatedPrice:
