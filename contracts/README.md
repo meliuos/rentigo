@@ -7,7 +7,7 @@ reviewed by Yassine and by the people who call the service (sync rule 3).
 |---|---|---|---|---|
 | `common.yaml` | Shared headers, ids, money, errors (RFC 7807) | - | - | - |
 | `customer.yaml` | Customer Repository | ESB 1 | 8081 | Implemented, checked against the service |
-| `fleet.yaml` | Fleet Service (+ fake `/notifications`) | ESB 1 | 8082 | Implemented on `oussama/fleet-service`, checked against the service; status-transition check (409) still to do |
+| `fleet.yaml` | Fleet Service (+ fake `/notifications`) | ESB 1 | 8082 | Implemented on `oussama/fleet-service`, checked against the service |
 | `booking.yaml` | Booking Service | ESB 1 | 8083 | Implemented, checked against the service |
 | `maintenance.yaml` | Maintenance Service | ESB 2 | 8084 | To implement |
 

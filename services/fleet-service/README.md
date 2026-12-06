@@ -10,11 +10,14 @@ It is the **only writer** of `Vehicle.status`. Node.js 22, Express 4, PostgreSQL
 |---|---|---|---|
 | `GET /vehicles/availability?agencyId=&category=&vehicleId=` | F1 search; Booking Service check before `POST /bookings` | 200 `{ count, vehicles }` (AVAILABLE only) | 503 |
 | `GET /vehicles/{id}` | Read one vehicle, any status | 200 | 404 |
-| `PUT /vehicles/{id}/status` `{"status":"IN_MAINTENANCE"}` | B.3 steps 4/10/13, B.4 steps 2/8 | 200 (same status twice = same result) | 404, 422 `INVALID_STATUS` |
+| `PUT /vehicles/{id}/status` `{"status":"IN_MAINTENANCE","reason":"MAINTENANCE_OPENED","referenceId":"MNT-000002"}` | B.3 pick-up/return, B.4 steps 2/8 | 200 (same status again = no change) | 404, 409 `INVALID_STATUS_TRANSITION`, 422 `INVALID_STATUS` |
 | `POST /notifications` `{"customerId":"…","message":"…"}` | Fake Notification Adapter (B.4 step 4) | 202, line in `logs/notifications.log` | 422 `MESSAGE_REQUIRED` |
 | `GET /health` | Monitoring | 200 | |
 
-- Errors: RFC 7807 (`application/problem+json`), including malformed JSON (400 `INVALID_JSON`).
+- Errors: RFC 7807 (`application/problem+json`), including malformed JSON (400 `MALFORMED_JSON`).
+- Allowed status changes (`contracts/fleet.yaml`): AVAILABLE → RENTED or IN_MAINTENANCE; RENTED → AVAILABLE or
+  IN_MAINTENANCE; IN_MAINTENANCE → AVAILABLE. Anything else is 409 `INVALID_STATUS_TRANSITION`.
+  BOOKED and IN_TRANSFER are not used by the PoC (booked periods live in `booking_db`).
 - `X-Correlation-Id` (generated if missing), `X-Agency-Id`, `X-Employee-Id` are read, logged and echoed.
 - `POST /notifications` accepts an `Idempotency-Key`: a retry returns the same `notificationId` and writes nothing.
 - No RabbitMQ in the reduced scope: `VehicleStatusChanged` is logged in the common envelope (6.3).

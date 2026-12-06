@@ -17,7 +17,9 @@ const pool = new Pool({
   user: process.env.DB_USER || 'rentigo',
   password: process.env.DB_PASSWORD || 'rentigo',
 });
-const NOTIF_LOG = process.env.NOTIF_LOG || path.join(__dirname, '..', 'logs', 'notifications.log');
+// An idle connection dropped by PostgreSQL (restart) must not crash the service.
+pool.on('error', (e) => console.error('fleet_db idle client error:', e.message));
+const NOTIF_LOG =process.env.NOTIF_LOG || path.join(__dirname, '..', 'logs', 'notifications.log');
 fs.mkdirSync(path.dirname(NOTIF_LOG), { recursive: true });
 
 const STATUSES = ['AVAILABLE', 'BOOKED', 'RENTED', 'IN_MAINTENANCE', 'IN_TRANSFER'];
@@ -110,20 +112,52 @@ app.get('/vehicles/:id', async (req, res) => {
   }
 });
 
-// PUT /vehicles/{id}/status   body: { "status": "IN_MAINTENANCE" }
-// Naturally idempotent: setting the same status twice gives the same result (safe for Camunda retries).
+// Allowed transitions (contracts/fleet.yaml). In the PoC, Vehicle.status is the physical state of the
+// car; booked periods live in booking_db. BOOKED and IN_TRANSFER are never reached by a transition.
+const TRANSITIONS = {
+  AVAILABLE: ['RENTED', 'IN_MAINTENANCE'],        // pick-up; scheduled service or accident
+  RENTED: ['AVAILABLE', 'IN_MAINTENANCE'],        // return without / with damage
+  IN_MAINTENANCE: ['AVAILABLE'],                  // maintenance order closed
+};
+const REASONS = ['PICKUP', 'RETURN', 'MAINTENANCE_OPENED', 'MAINTENANCE_CLOSED'];
+
+// PUT /vehicles/{id}/status   body: { "status": "IN_MAINTENANCE", "reason": "MAINTENANCE_OPENED", "referenceId": "MNT-000002" }
+// Idempotent: the current status again -> 200, no change, no event (safe for Camunda retries).
+// Other transitions than TRANSITIONS -> 409 INVALID_STATUS_TRANSITION.
 app.put('/vehicles/:id/status', async (req, res) => {
-  const status = req.body && req.body.status;
+  const { status, reason, referenceId } = req.body || {};
   if (!STATUSES.includes(status)) {
     return problem(res, 422, 'INVALID_STATUS', 'Invalid status', `status must be one of ${STATUSES.join(', ')}`, req);
   }
+  if (reason !== undefined && !REASONS.includes(reason)) {
+    return problem(res, 422, 'INVALID_STATUS', 'Invalid reason', `reason must be one of ${REASONS.join(', ')}`, req);
+  }
+  const client = await pool.connect().catch((e) => { console.error(e); return null; });
+  if (!client) return problem(res, 503, 'DATABASE_UNAVAILABLE', 'Service unavailable', 'fleet_db does not answer', req);
   try {
-    const { rows } = await pool.query(
-      `UPDATE vehicle SET status = $1, updated_at = now() WHERE vehicle_id = $2 RETURNING *`,
+    await client.query('BEGIN');
+    // Lock the row: two concurrent changes of the same vehicle are checked one after the other.
+    const current = await client.query('SELECT * FROM vehicle WHERE vehicle_id = $1 FOR UPDATE', [req.params.id]);
+    if (!current.rows.length) {
+      await client.query('ROLLBACK');
+      return problem(res, 404, 'VEHICLE_NOT_FOUND', 'Unknown vehicle', `No vehicle ${req.params.id}`, req);
+    }
+    const from = current.rows[0].status;
+    if (from === status) {
+      await client.query('ROLLBACK');
+      return res.json(toVehicle(current.rows[0]));
+    }
+    if (!(TRANSITIONS[from] || []).includes(status)) {
+      await client.query('ROLLBACK');
+      return problem(res, 409, 'INVALID_STATUS_TRANSITION', 'Invalid status transition',
+        `Vehicle ${req.params.id} cannot go from ${from} to ${status}.`, req);
+    }
+    const { rows } = await client.query(
+      'UPDATE vehicle SET status = $1, updated_at = now() WHERE vehicle_id = $2 RETURNING *',
       [status, req.params.id]
     );
-    if (!rows.length) return problem(res, 404, 'VEHICLE_NOT_FOUND', 'Unknown vehicle', `No vehicle ${req.params.id}`, req);
-    // Reduced scope: no RabbitMQ. We still log the event in the common envelope (6.3),
+    await client.query('COMMIT');
+    // Reduced scope: no RabbitMQ. The event is logged in the common envelope (6.3),
     // so it can be published later without changing the route.
     console.log(JSON.stringify({
       eventType: 'VehicleStatusChanged',
@@ -132,24 +166,36 @@ app.put('/vehicles/:id/status', async (req, res) => {
       agencyId: req.trace.agencyId,
       employeeId: req.trace.employeeId,
       correlationId: req.trace.correlationId,
-      payload: { vehicleId: req.params.id, status },
+      payload: { vehicleId: req.params.id, previousStatus: from, status, reason: reason || null, referenceId: referenceId || null },
     }));
     res.json(toVehicle(rows[0]));
   } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error(e);
     problem(res, 503, 'DATABASE_UNAVAILABLE', 'Service unavailable', 'fleet_db does not answer', req);
+  } finally {
+    client.release();
   }
 });
 
 // ---- Fake Notification service: POST /notifications -> writes to a log, answers 202 ----
 // body: { "customerId": "CUS-000123", "channel": "EMAIL", "subject": "...", "message": "..." }
-// Idempotency (C.4): a retry with the same Idempotency-Key returns the stored answer and
-// writes nothing. Kept in memory: enough for the PoC (lost on restart).
-const notificationsByKey = new Map();
+// Idempotency (contracts/common.yaml): a retry with the same Idempotency-Key and the same body returns
+// the stored answer (Idempotent-Replayed: true) and writes nothing; the same key with another body
+// is 409 IDEMPOTENCY_KEY_REUSED. The key is optional here (fake service). Kept in memory (lost on restart).
+const notificationsByKey = new Map(); // key -> { body (JSON string), answer }
 
 app.post('/notifications', (req, res) => {
   const key = req.get('Idempotency-Key');
-  if (key && notificationsByKey.has(key)) return res.status(202).json(notificationsByKey.get(key));
+  const bodyText = JSON.stringify(req.body || {});
+  if (key && notificationsByKey.has(key)) {
+    const stored = notificationsByKey.get(key);
+    if (stored.body !== bodyText) {
+      return problem(res, 409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key already used',
+        'This Idempotency-Key was already used for a different request.', req);
+    }
+    return res.status(202).set('Idempotent-Replayed', 'true').json(stored.answer);
+  }
 
   const b = req.body || {};
   if (typeof b.message !== 'string' || !b.message) {
@@ -167,7 +213,7 @@ app.post('/notifications', (req, res) => {
   });
   fs.appendFileSync(NOTIF_LOG, line + '\n');
   const answer = { notificationId, status: 'QUEUED' };
-  if (key) notificationsByKey.set(key, answer);
+  if (key) notificationsByKey.set(key, { body: bodyText, answer });
   res.status(202).json(answer);
 });
 
@@ -177,7 +223,7 @@ app.use((req, res) => problem(res, 404, 'ROUTE_NOT_FOUND', 'Not found', `${req.m
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err.type === 'entity.parse.failed') {
-    return problem(res, 400, 'INVALID_JSON', 'Malformed JSON', 'The request body is not valid JSON', req);
+    return problem(res, 400, 'MALFORMED_JSON', 'Malformed JSON', 'The request body is not valid JSON', req);
   }
   console.error(err);
   problem(res, err.status || 500, 'INTERNAL_ERROR', 'Internal error', 'Unexpected error', req);

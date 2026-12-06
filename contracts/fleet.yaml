@@ -16,7 +16,6 @@ info:
     - AVAILABLE -> RENTED (pick-up) or IN_MAINTENANCE (scheduled service, accident)
     - RENTED -> AVAILABLE (return without damage) or IN_MAINTENANCE (return with damage)
     - IN_MAINTENANCE -> AVAILABLE (maintenance closed)
-    Status of the implementation: the transition check is not implemented yet (any status is accepted).
 servers:
   - url: http://localhost:8082
     description: Fleet Service (direct)
@@ -166,7 +165,7 @@ paths:
         '404':
           $ref: '#/components/responses/VehicleNotFound'
         '409':
-          description: '`INVALID_STATUS_TRANSITION` (target rule, not implemented yet).'
+          description: '`INVALID_STATUS_TRANSITION`: the transition is not in the allowed list above.'
           headers:
             X-Correlation-Id:
               $ref: './common.yaml#/components/headers/X-Correlation-Id'
