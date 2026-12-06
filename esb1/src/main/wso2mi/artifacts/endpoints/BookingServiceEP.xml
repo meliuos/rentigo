@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Booking Service : /bookings -->
+<endpoint xmlns="http://ws.apache.org/ns/synapse" name="BookingServiceEP">
+    <!-- URL lue dans la variable d'environnement BOOKINGS_URL (fixée dans docker-compose) -->
+    <address uri="$SYSTEM:BOOKINGS_URL">
+        <timeout>
+            <duration>10000</duration>
+            <responseAction>fault</responseAction>
+        </timeout>
+        <!-- Pas de suspension de l'endpoint : Camunda refait l'appel toutes les 10 s,
+             il doit atteindre le service dès qu'il est revenu. -->
+        <suspendOnFailure>
+            <errorCodes>-1</errorCodes>
+            <initialDuration>0</initialDuration>
+            <progressionFactor>1.0</progressionFactor>
+            <maximumDuration>0</maximumDuration>
+        </suspendOnFailure>
+        <markForSuspension>
+            <errorCodes>-1</errorCodes>
+        </markForSuspension>
+    </address>
+</endpoint>

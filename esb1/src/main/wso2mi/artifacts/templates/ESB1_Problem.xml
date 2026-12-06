@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Réponse d'erreur au format RFC 7807 (application/problem+json).
+  Utilisation :
+    <call-template target="ESB1_Problem">
+      <with-param name="status" value="400"/>
+      <with-param name="code"   value="MISSING_HEADER"/>
+      <with-param name="title"  value="Missing header"/>
+      <with-param name="detail" value="..."/>
+    </call-template>
+  La réponse part tout de suite au client et la médiation s'arrête.
+-->
+<template xmlns="http://ws.apache.org/ns/synapse" name="ESB1_Problem">
+    <parameter name="status"/>
+    <parameter name="code"/>
+    <parameter name="title"/>
+    <parameter name="detail"/>
+    <sequence>
+        <payloadFactory media-type="json">
+            <format>{"type":"https://rentigo.tn/problems/$7","title":"$2","status":$3,"detail":"$4","instance":"$5","code":"$1","correlationId":"$6"}</format>
+            <args>
+                <arg evaluator="xml" expression="$func:code"/>
+                <arg evaluator="xml" expression="$func:title"/>
+                <arg evaluator="xml" expression="$func:status"/>
+                <arg evaluator="xml" expression="$func:detail"/>
+                <arg evaluator="xml" expression="$ctx:REST_FULL_REQUEST_PATH"/>
+                <arg evaluator="xml" expression="$ctx:correlationId"/>
+                <!-- type = code en minuscules avec des tirets, comme les services (contracts/common.yaml) -->
+                <arg evaluator="xml" expression="translate($func:code,'ABCDEFGHIJKLMNOPQRSTUVWXYZ_','abcdefghijklmnopqrstuvwxyz-')"/>
+            </args>
+        </payloadFactory>
+        <property name="HTTP_SC" expression="$func:status" scope="axis2"/>
+        <property name="messageType" value="application/problem+json" scope="axis2"/>
+        <property name="ContentType" value="application/problem+json" scope="axis2"/>
+        <header name="X-Correlation-Id" scope="transport" expression="$ctx:correlationId"/>
+        <log level="custom" category="WARN">
+            <property name="AUDIT" value="REJECTED"/>
+            <property name="correlationId" expression="$ctx:correlationId"/>
+            <property name="path" expression="$ctx:REST_FULL_REQUEST_PATH"/>
+            <property name="status" expression="$func:status"/>
+            <property name="code" expression="$func:code"/>
+        </log>
+        <respond/>
+    </sequence>
+</template>

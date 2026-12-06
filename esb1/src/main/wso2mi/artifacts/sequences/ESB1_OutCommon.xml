@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Séquence appelée après la réponse du service, juste avant <respond/>.
+  Le corps de la réponse n'est pas touché : les services parlent déjà le modèle canonique
+  (C.1) et renvoient leurs erreurs métier (404, 409 VEHICLE_UNAVAILABLE, 422) en RFC 7807.
+-->
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="ESB1_OutCommon">
+    <header name="X-Correlation-Id" scope="transport" expression="$ctx:correlationId"/>
+    <log level="custom" category="INFO">
+        <property name="AUDIT" value="OUT"/>
+        <property name="correlationId" expression="$ctx:correlationId"/>
+        <property name="method" expression="$ctx:httpMethod"/>
+        <property name="path" expression="$ctx:REST_FULL_REQUEST_PATH"/>
+        <property name="status" expression="$axis2:HTTP_SC"/>
+    </log>
+</sequence>

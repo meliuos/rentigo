@@ -1,0 +1,772 @@
+{
+  "info": {
+    "name": "Rentigo - ESB 1 (Rental & Fleet)",
+    "description": "Appels directs à ESB 1 (WSO2 MI n°1). Camunda et la gateway font les mêmes appels. Lancer la plateforme (docker compose up -d à la racine). Les requêtes écrivent dans les vraies bases : adapter les ids et les Idempotency-Key avant de les rejouer.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "esb1",
+      "value": "http://localhost:8290"
+    },
+    {
+      "key": "correlationId",
+      "value": "DEMO-0001"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Routes",
+      "item": [
+        {
+          "name": "GET /customers?idDocument",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{esb1}}/customers?idDocument=12345678",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "customers"
+              ],
+              "query": [
+                {
+                  "key": "idDocument",
+                  "value": "12345678"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /customers",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "rental-001:CreateCustomer"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/customers",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idDocument\": \"12345678\",\n  \"firstName\": \"Eya\",\n  \"lastName\": \"Ben Ali\",\n  \"email\": \"eya@mail.tn\",\n  \"phone\": \"+21620000000\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /vehicles/availability",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{esb1}}/vehicles/availability?agencyId=AGY-001&pickupDateTime=2026-12-10T10:00:00%2B01:00&returnDateTime=2026-12-12T10:00:00%2B01:00",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "vehicles",
+                "availability"
+              ],
+              "query": [
+                {
+                  "key": "agencyId",
+                  "value": "AGY-001"
+                },
+                {
+                  "key": "pickupDateTime",
+                  "value": "2026-12-10T10:00:00%2B01:00"
+                },
+                {
+                  "key": "returnDateTime",
+                  "value": "2026-12-12T10:00:00%2B01:00"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /vehicles/{id}/status",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/vehicles/VEH-000001/status",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "vehicles",
+                "VEH-000001",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_MAINTENANCE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /bookings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "rental-001:CreateBooking"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/bookings",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"CUS-000001\",\n  \"vehicleId\": \"VEH-000001\",\n  \"pickupAgencyId\": \"AGY-001\",\n  \"returnAgencyId\": \"AGY-001\",\n  \"pickupDateTime\": \"2026-12-10T10:00:00+01:00\",\n  \"returnDateTime\": \"2026-12-12T10:00:00+01:00\",\n  \"channel\": \"AGENCY\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /bookings?vehicleId&status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{esb1}}/bookings?vehicleId=VEH-000001&status=CONFIRMED",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "bookings"
+              ],
+              "query": [
+                {
+                  "key": "vehicleId",
+                  "value": "VEH-000001"
+                },
+                {
+                  "key": "status",
+                  "value": "CONFIRMED"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /bookings/{id}/contract",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "rental-001:CreateContract"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/bookings/BKG-000001/contract",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "bookings",
+                "BKG-000001",
+                "contract"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startMileage\": 12000\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /contracts/{id}/return",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "rental-001:CloseContract"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/contracts/CTR-000001/return",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "contracts",
+                "CTR-000001",
+                "return"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"endMileage\": 12450,\n  \"damage\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /notifications (202)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "maint-001:Notify"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/notifications",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"CUS-000001\",\n  \"channel\": \"EMAIL\",\n  \"subject\": \"Your booking\",\n  \"message\": \"The vehicle of your booking is in maintenance.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 202\", () => pm.response.to.have.status(202));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Erreurs",
+      "item": [
+        {
+          "name": "409 double réservation (rejoue la période de POST /bookings)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "rental-002:CreateBooking"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/bookings",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"CUS-000001\",\n  \"vehicleId\": \"VEH-000001\",\n  \"pickupAgencyId\": \"AGY-001\",\n  \"returnAgencyId\": \"AGY-001\",\n  \"pickupDateTime\": \"2026-12-10T10:00:00+01:00\",\n  \"returnDateTime\": \"2026-12-12T10:00:00+01:00\",\n  \"channel\": \"AGENCY\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);",
+                  "pm.test(\"code VEHICLE_UNAVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"VEHICLE_UNAVAILABLE\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "404 client inconnu",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{esb1}}/customers/CUS-999999",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "customers",
+                "CUS-999999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);",
+                  "pm.test(\"code CUSTOMER_NOT_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"CUSTOMER_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "400 sans Idempotency-Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/bookings",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicleId\": \"VEH-000001\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);",
+                  "pm.test(\"code IDEMPOTENCY_KEY_REQUIRED\", () => pm.expect(pm.response.json().code).to.eql(\"IDEMPOTENCY_KEY_REQUIRED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "400 sans en-têtes de traçabilité",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/vehicles/VEH-000001/status",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "vehicles",
+                "VEH-000001",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"AVAILABLE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);",
+                  "pm.test(\"code MISSING_TRACE_HEADERS\", () => pm.expect(pm.response.json().code).to.eql(\"MISSING_TRACE_HEADERS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "422 agence inconnue",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-009"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "x"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/customers",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);",
+                  "pm.test(\"code UNKNOWN_AGENCY\", () => pm.expect(pm.response.json().code).to.eql(\"UNKNOWN_AGENCY\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "422 statut invalide",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Agency-Id",
+                "value": "AGY-001"
+              },
+              {
+                "key": "X-Employee-Id",
+                "value": "EMP-000001"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{correlationId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{esb1}}/vehicles/VEH-000001/status",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "vehicles",
+                "VEH-000001",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"BROKEN\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);",
+                  "pm.test(\"code INVALID_STATUS\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_STATUS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "404 route inexistante",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{esb1}}/bookings/BKG-000001/invoice/1",
+              "host": [
+                "{{esb1}}"
+              ],
+              "path": [
+                "bookings",
+                "BKG-000001",
+                "invoice",
+                "1"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"X-Correlation-Id renvoyé\", () => pm.expect(pm.response.headers.get(\"X-Correlation-Id\")).to.be.ok);",
+                  "pm.test(\"code ROUTE_NOT_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"ROUTE_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

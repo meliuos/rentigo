@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ESB 1 - Fleet Service -->
+<api xmlns="http://ws.apache.org/ns/synapse" name="VehiclesAPI" context="/vehicles">
+    <!-- GET /vehicles/availability?vehicleId=&agencyId=&category=&pickupDateTime=&returnDateTime=
+         Lecture simple (flux F1, gateway) ; aussi appelée par le Booking Service avant chaque réservation
+         si FLEET_URL pointe sur ESB 1. url-mapping = chemin exact, pour ne pas être confondu avec /{vehicleId}. -->
+    <resource methods="GET" url-mapping="/availability" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="FleetServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- PUT /vehicles/{id}/status : seul le Fleet Service écrit Vehicle.status -->
+    <resource methods="PUT" uri-template="/{vehicleId}/status" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <!-- Validation à l'ESB : la valeur doit appartenir à l'énumération Vehicle.status (C.1).
+                 Même code que le Fleet Service (contracts/fleet.yaml) : INVALID_STATUS. -->
+            <filter source="json-eval($.status)" regex="AVAILABLE|BOOKED|RENTED|IN_MAINTENANCE|IN_TRANSFER">
+                <then/>
+                <else>
+                    <call-template target="ESB1_Problem">
+                        <with-param name="status" value="422"/>
+                        <with-param name="code" value="INVALID_STATUS"/>
+                        <with-param name="title" value="Invalid vehicle status"/>
+                        <with-param name="detail" value="status must be AVAILABLE, BOOKED, RENTED, IN_MAINTENANCE or IN_TRANSFER"/>
+                    </call-template>
+                </else>
+            </filter>
+            <call>
+                <endpoint key="FleetServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- GET /vehicles/{id} : lecture d'un véhicule, quel que soit son statut -->
+    <resource methods="GET" uri-template="/{vehicleId}" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="FleetServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

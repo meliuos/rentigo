@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Séquence appelée au début de CHAQUE ressource d'ESB 1.
+  1. X-Correlation-Id : repris s'il existe (gateway ou Camunda), sinon créé ici.
+  2. Écritures (POST, PUT) : X-Agency-Id et X-Employee-Id obligatoires, agence connue.
+  3. POST : Idempotency-Key obligatoire (le service s'en sert pour ne pas créer deux fois).
+  4. Corps envoyé avec Content-Length (pas en "chunked") : certains serveurs simples
+     (mocks Python, Prism selon la config) ne lisent pas le corps chunked.
+  5. Log d'audit : qui (agent), où (agence), quoi (méthode + chemin), quelle requête.
+  Les en-têtes sont ensuite transmis tels quels au service (comportement par défaut de MI).
+-->
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="ESB1_InCommon">
+
+    <!-- 1. Correlation id -->
+    <filter source="boolean($trp:X-Correlation-Id)" regex="true">
+        <then>
+            <property name="correlationId" expression="$trp:X-Correlation-Id"/>
+        </then>
+        <else>
+            <property name="correlationId"
+                      expression="substring-after(get-property('MessageID'),'urn:uuid:')"/>
+            <header name="X-Correlation-Id" scope="transport" expression="$ctx:correlationId"/>
+        </else>
+    </filter>
+    <property name="httpMethod" expression="$axis2:HTTP_METHOD"/>
+    <property name="DISABLE_CHUNKING" value="true" scope="axis2"/>
+
+    <log level="custom" category="INFO">
+        <property name="AUDIT" value="IN"/>
+        <property name="correlationId" expression="$ctx:correlationId"/>
+        <property name="method" expression="$ctx:httpMethod"/>
+        <property name="path" expression="$ctx:REST_FULL_REQUEST_PATH"/>
+        <property name="agencyId" expression="$trp:X-Agency-Id"/>
+        <property name="employeeId" expression="$trp:X-Employee-Id"/>
+    </log>
+
+    <!-- 2. Écritures : en-têtes de traçabilité obligatoires -->
+    <filter xpath="$ctx:httpMethod = 'POST' or $ctx:httpMethod = 'PUT'">
+        <then>
+            <filter xpath="boolean($trp:X-Agency-Id) and boolean($trp:X-Employee-Id)">
+                <then/>
+                <else>
+                    <call-template target="ESB1_Problem">
+                        <with-param name="status" value="400"/>
+                        <with-param name="code" value="MISSING_TRACE_HEADERS"/>
+                        <with-param name="title" value="Missing traceability headers"/>
+                        <with-param name="detail" value="X-Agency-Id and X-Employee-Id are required on every write"/>
+                    </call-template>
+                </else>
+            </filter>
+            <filter source="$trp:X-Agency-Id" regex="AGY-00[1-4]">
+                <then/>
+                <else>
+                    <call-template target="ESB1_Problem">
+                        <with-param name="status" value="422"/>
+                        <with-param name="code" value="UNKNOWN_AGENCY"/>
+                        <with-param name="title" value="Unknown agency"/>
+                        <with-param name="detail" value="X-Agency-Id must be one of AGY-001 to AGY-004"/>
+                    </call-template>
+                </else>
+            </filter>
+        </then>
+    </filter>
+
+    <!-- 3. Créations : Idempotency-Key obligatoire -->
+    <filter xpath="$ctx:httpMethod = 'POST'">
+        <then>
+            <filter xpath="boolean($trp:Idempotency-Key)">
+                <then/>
+                <else>
+                    <call-template target="ESB1_Problem">
+                        <with-param name="status" value="400"/>
+                        <with-param name="code" value="IDEMPOTENCY_KEY_REQUIRED"/>
+                        <with-param name="title" value="Missing Idempotency-Key"/>
+                        <with-param name="detail" value="Every POST must carry an Idempotency-Key header"/>
+                    </call-template>
+                </else>
+            </filter>
+        </then>
+    </filter>
+</sequence>

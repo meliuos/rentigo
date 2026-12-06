@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ESB 1 - Notification (faux service qui écrit l'e-mail dans un log) -->
+<api xmlns="http://ws.apache.org/ns/synapse" name="NotificationsAPI" context="/notifications">
+    <!-- POST /notifications : asynchrone. L'ESB répond 202 tout de suite à Camunda
+         et transmet le message au service sans attendre sa réponse (fire and forget). -->
+    <resource methods="POST" url-mapping="/" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <property name="FORCE_SC_ACCEPTED" value="true" scope="axis2"/>
+            <property name="OUT_ONLY" value="true"/>
+            <header name="X-Correlation-Id" scope="transport" expression="$ctx:correlationId"/>
+            <log level="custom" category="INFO">
+                <property name="AUDIT" value="OUT"/>
+                <property name="correlationId" expression="$ctx:correlationId"/>
+                <property name="method" value="POST"/>
+                <property name="path" expression="$ctx:REST_FULL_REQUEST_PATH"/>
+                <property name="status" value="202"/>
+            </log>
+            <call>
+                <endpoint key="NotificationServiceEP"/>
+            </call>
+        </inSequence>
+    </resource>
+</api>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ESB 1 - Booking Service (Contract) -->
+<api xmlns="http://ws.apache.org/ns/synapse" name="ContractsAPI" context="/contracts">
+    <!-- POST /contracts/{id}/return : clôture du contrat au retour -->
+    <resource methods="POST" uri-template="/{contractId}/return" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="ContractServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- GET /contracts/{id} : lecture d'un contrat -->
+    <resource methods="GET" uri-template="/{contractId}" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="ContractServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

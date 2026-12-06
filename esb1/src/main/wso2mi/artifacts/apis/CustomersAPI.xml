@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ESB 1 - Customer Repository -->
+<api xmlns="http://ws.apache.org/ns/synapse" name="CustomersAPI" context="/customers">
+    <!-- GET /customers?idDocument=... : recherche par pièce d'identité (étape 3 de la location) -->
+    <resource methods="GET" url-mapping="/" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="CustomerServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- POST /customers : création du client (dédoublonnage dans le Customer Repository) -->
+    <resource methods="POST" url-mapping="/" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="CustomerServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- GET /customers/{id} : lecture d'un client (404 CUSTOMER_NOT_FOUND renvoyé tel quel) -->
+    <resource methods="GET" uri-template="/{customerId}" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="CustomerServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

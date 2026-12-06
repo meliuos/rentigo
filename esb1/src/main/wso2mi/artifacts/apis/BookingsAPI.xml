@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ESB 1 - Booking Service (Booking) -->
+<api xmlns="http://ws.apache.org/ns/synapse" name="BookingsAPI" context="/bookings">
+    <!-- GET /bookings?vehicleId=&status=CONFIRMED : utilisé par la maintenance (étape 3 de B.4) -->
+    <resource methods="GET" url-mapping="/" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="BookingServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- POST /bookings : réservation atomique, 409 VEHICLE_UNAVAILABLE renvoyé tel quel -->
+    <resource methods="POST" url-mapping="/" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="BookingServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- POST /bookings/{id}/contract : contrat au départ -->
+    <resource methods="POST" uri-template="/{bookingId}/contract" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="BookingServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- GET /bookings/{id} : lecture d'une réservation -->
+    <resource methods="GET" uri-template="/{bookingId}" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="BookingServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <!-- POST /bookings/{id}/cancel : annulation (message d'annulation ou timer no-show), sans corps -->
+    <resource methods="POST" uri-template="/{bookingId}/cancel" faultSequence="ESB1_Fault">
+        <inSequence>
+            <sequence key="ESB1_InCommon"/>
+            <call>
+                <endpoint key="BookingServiceEP"/>
+            </call>
+            <sequence key="ESB1_OutCommon"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

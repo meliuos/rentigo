@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Nom réservé par WSO2 MI : appelé quand aucune ressource d'API ne correspond (mauvaise route ou méthode). -->
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="_resource_mismatch_handler_">
+    <filter source="boolean($trp:X-Correlation-Id)" regex="true">
+        <then>
+            <property name="correlationId" expression="$trp:X-Correlation-Id"/>
+        </then>
+        <else>
+            <property name="correlationId"
+                      expression="substring-after(get-property('MessageID'),'urn:uuid:')"/>
+        </else>
+    </filter>
+    <call-template target="ESB1_Problem">
+        <with-param name="status" value="404"/>
+        <with-param name="code" value="ROUTE_NOT_FOUND"/>
+        <with-param name="title" value="Route not found"/>
+        <with-param name="detail" value="No ESB 1 route for this method and path"/>
+    </call-template>
+</sequence>

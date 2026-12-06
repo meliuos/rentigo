@@ -88,6 +88,13 @@ services:
     container_name: rentigo-esb1
     environment:
       TZ: Africa/Tunis
+      # Adresses des services, lues par les endpoints d'ESB 1 (uri="$SYSTEM:..."). Le MI ajoute
+      # la fin du chemin et les paramètres. Les notifications sont une route du Fleet Service.
+      CUSTOMERS_URL: http://customer-service:8081/customers
+      VEHICLES_URL: http://fleet-service:8082/vehicles
+      BOOKINGS_URL: http://booking-service:8083/bookings
+      CONTRACTS_URL: http://booking-service:8083/contracts
+      NOTIFICATIONS_URL: http://fleet-service:8082/notifications
     ports: ["8290:8290", "8253:8253", "9164:9164"]
     volumes:
       - ./infra/wso2mi/rentigo.toml:/home/wso2carbon/rentigo.toml:ro
