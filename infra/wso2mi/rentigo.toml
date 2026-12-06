@@ -1,0 +1,21 @@
+# rentigo-additions
+# Ajouté à la fin du deployment.toml des deux MI au démarrage de leur conteneur (compose.yaml).
+# Pour un MI lancé depuis VS Code : copier ce bloc à la fin de deployment/deployment.toml du projet.
+
+# Erreurs RFC 7807 des fault sequences : application/problem+json est lu et écrit comme du JSON,
+# en appel normal comme en appel bloquant.
+[[custom_message_builders]]
+content_type = "application/problem+json"
+class = "org.wso2.micro.integrator.core.json.JsonStreamBuilder"
+
+[[custom_message_formatters]]
+content_type = "application/problem+json"
+class = "org.wso2.micro.integrator.core.json.JsonStreamFormatter"
+
+[[blocking.custom_message_builders]]
+content_type = "application/problem+json"
+class = "org.wso2.micro.integrator.core.json.JsonStreamBuilder"
+
+[[blocking.custom_message_formatters]]
+content_type = "application/problem+json"
+class = "org.wso2.micro.integrator.core.json.JsonStreamFormatter"

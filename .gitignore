@@ -1,4 +1,16 @@
-node_modules/
+# Réglages propres à chaque portable : ports (.env) et adresses du mode réparti
 .env
-.DS_Store
+compose.override.yaml
+
+# Sorties de build
+target/
+node_modules/
+__pycache__/
+*.log
 logs/
+
+# Éditeurs et systèmes
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

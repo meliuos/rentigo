@@ -1,0 +1,10 @@
+{
+  "customerId": "CUS-000001",
+  "vehicleId": "VEH-000010",
+  "channel": "WEBSITE",
+  "pickupAgencyId": "AGY-004",
+  "returnAgencyId": "AGY-004",
+  "pickupDateTime": "2027-02-01T09:00:00+01:00",
+  "returnDateTime": "2027-02-03T09:00:00+01:00",
+  "estimatedPrice": { "amount": 140, "currency": "TND" }
+}

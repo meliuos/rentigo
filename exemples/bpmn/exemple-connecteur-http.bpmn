@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exemple testé (Camunda 7.24 Run) : le connecteur HTTP appelle l'ESB 1 puis l'ESB 2.
+     - Paramètres d'entrée url, method, headers, payload : la requête.
+       Paramètres de sortie ${statusCode} et ${response} : le code HTTP et le corps de la réponse.
+     - Une réponse 4xx ou 5xx n'est pas une erreur pour le connecteur : elle arrive dans statusCode
+       (tâche callEsb1Error : 404). Pour le 409 VEHICLE_UNAVAILABLE, il faut donc tester statusCode.
+     - Retries R3/PT10S du plan : dans Camunda Modeler, cocher « Asynchronous before » et mettre
+       « Retry time cycle » = R3/PT10S (camunda:asyncBefore, camunda:failedJobRetryTimeCycle).
+       Ils jouent quand l'appel lui-même échoue (ESB injoignable), pas sur un code 4xx ou 5xx.
+     - camunda:historyTimeToLive : durée de conservation de l'historique, en jours. -->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  id="exemple-connecteur-http-definitions"
+                  targetNamespace="http://rentigo.tn/exemples">
+  <bpmn:process id="exemple-connecteur-http" name="Exemple connecteur HTTP" isExecutable="true" camunda:historyTimeToLive="30">
+    <bpmn:startEvent id="start"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="callEsb1"/>
+
+    <!-- GET vers l'ESB 1, avec en-têtes ; la réponse va dans esb1Status et esb1Body. -->
+    <bpmn:serviceTask id="callEsb1" name="ESB 1 : GET /vehicles/availability">
+      <bpmn:extensionElements>
+        <camunda:connector>
+          <camunda:inputOutput>
+            <camunda:inputParameter name="url">http://esb1:8290/vehicles/availability?vehicleId=VEH-000010</camunda:inputParameter>
+            <camunda:inputParameter name="method">GET</camunda:inputParameter>
+            <camunda:inputParameter name="headers">
+              <camunda:map>
+                <camunda:entry key="Accept">application/json</camunda:entry>
+                <camunda:entry key="X-Correlation-Id">exemple-001</camunda:entry>
+              </camunda:map>
+            </camunda:inputParameter>
+            <camunda:outputParameter name="esb1Status">${statusCode}</camunda:outputParameter>
+            <camunda:outputParameter name="esb1Body">${response}</camunda:outputParameter>
+          </camunda:inputOutput>
+          <camunda:connectorId>http-connector</camunda:connectorId>
+        </camunda:connector>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f2" sourceRef="callEsb1" targetRef="callEsb1Error"/>
+
+    <!-- Véhicule inconnu : le Fleet Service répond 404 VEHICLE_NOT_FOUND (application/problem+json) ;
+         le processus continue et esb1ErrorStatus vaut 404. -->
+    <bpmn:serviceTask id="callEsb1Error" name="ESB 1 : véhicule inconnu (404)">
+      <bpmn:extensionElements>
+        <camunda:connector>
+          <camunda:inputOutput>
+            <camunda:inputParameter name="url">http://esb1:8290/vehicles/VEH-999999</camunda:inputParameter>
+            <camunda:inputParameter name="method">GET</camunda:inputParameter>
+            <camunda:inputParameter name="headers">
+              <camunda:map>
+                <camunda:entry key="Accept">application/json</camunda:entry>
+                <camunda:entry key="X-Correlation-Id">exemple-001</camunda:entry>
+              </camunda:map>
+            </camunda:inputParameter>
+            <camunda:outputParameter name="esb1ErrorStatus">${statusCode}</camunda:outputParameter>
+            <camunda:outputParameter name="esb1ErrorBody">${response}</camunda:outputParameter>
+          </camunda:inputOutput>
+          <camunda:connectorId>http-connector</camunda:connectorId>
+        </camunda:connector>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f3" sourceRef="callEsb1Error" targetRef="callEsb2"/>
+
+    <!-- POST JSON vers l'ESB 2, avec Idempotency-Key (businessKey + id de l'élément dans le plan). -->
+    <bpmn:serviceTask id="callEsb2" name="ESB 2 : POST /maintenance-orders">
+      <bpmn:extensionElements>
+        <camunda:connector>
+          <camunda:inputOutput>
+            <camunda:inputParameter name="url">http://esb2:8291/maintenance-orders</camunda:inputParameter>
+            <camunda:inputParameter name="method">POST</camunda:inputParameter>
+            <camunda:inputParameter name="headers">
+              <camunda:map>
+                <camunda:entry key="Content-Type">application/json</camunda:entry>
+                <camunda:entry key="Accept">application/json</camunda:entry>
+                <camunda:entry key="X-Correlation-Id">exemple-001</camunda:entry>
+                <camunda:entry key="Idempotency-Key">exemple-001-callEsb2</camunda:entry>
+              </camunda:map>
+            </camunda:inputParameter>
+            <camunda:inputParameter name="payload">{"vehicleId":"VEH-000010","maintenanceType":"SCHEDULED_SERVICE","description":"exemple"}</camunda:inputParameter>
+            <camunda:outputParameter name="esb2Status">${statusCode}</camunda:outputParameter>
+            <camunda:outputParameter name="esb2Body">${response}</camunda:outputParameter>
+          </camunda:inputOutput>
+          <camunda:connectorId>http-connector</camunda:connectorId>
+        </camunda:connector>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f4" sourceRef="callEsb2" targetRef="review"/>
+
+    <!-- Arrêt sur une tâche du groupe agent : les variables se lisent dans Cockpit. -->
+    <bpmn:userTask id="review" name="Vérifier les résultats" camunda:candidateGroups="agent"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="review" targetRef="end"/>
+    <bpmn:endEvent id="end"/>
+  </bpmn:process>
+</bpmn:definitions>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="ExempleVehiclesAPI" context="/vehicles">
+    <!-- Exemple testé (ESB 1, WSO2 MI 4.7.0) : http://esb1:8290/vehicles/... relayé vers le Fleet Service.
+         Une ressource sans uri-template reçoit tous les chemins de l'API, pour les méthodes listées. -->
+    <resource methods="GET PUT">
+        <inSequence>
+            <!-- Journal : l'en-tête X-Correlation-Id reçu (docker compose logs esb1). -->
+            <log level="custom">
+                <property name="X-Correlation-Id" expression="$trp:X-Correlation-Id"/>
+            </log>
+            <!-- Appel du service : l'ESB ajoute la fin du chemin (/availability?vehicleId=...)
+                 à l'adresse de l'endpoint ExempleFleetEP (http://fleet-service:8082/vehicles). -->
+            <call>
+                <endpoint key="ExempleFleetEP"/>
+            </call>
+            <!-- Démonstration : sur une erreur 4xx, lit le champ "title" du JSON RFC 7807
+                 (application/problem+json) et le renvoie dans un en-tête. À retirer d'une vraie API. -->
+            <filter source="$axis2:HTTP_SC" regex="4[0-9][0-9]">
+                <then>
+                    <property name="X-Esb-Parsed-Title" scope="transport" expression="json-eval($.title)"/>
+                </then>
+            </filter>
+            <!-- Renvoie à l'appelant le code HTTP et le corps de la réponse du service. -->
+            <respond/>
+        </inSequence>
+        <faultSequence/>
+    </resource>
+</api>

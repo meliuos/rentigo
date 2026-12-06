@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="ExempleMaintenanceOrdersAPI" context="/maintenance-orders">
+    <!-- Exemple testé (ESB 2, WSO2 MI 4.7.0) : http://esb2:8291/maintenance-orders relayé vers le
+         Maintenance Service. POST /maintenance-orders et PUT /maintenance-orders/{id}. -->
+    <resource methods="POST PUT">
+        <inSequence>
+            <!-- L'ESB ajoute la fin du chemin (/{id} pour un PUT) à l'adresse de l'endpoint. -->
+            <call>
+                <endpoint key="ExempleMaintenanceEP"/>
+            </call>
+            <respond/>
+        </inSequence>
+        <faultSequence/>
+    </resource>
+</api>

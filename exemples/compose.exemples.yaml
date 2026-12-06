@@ -1,0 +1,32 @@
+# Démo de bout en bout avec les fichiers d'exemple (voir exemples/README.md) :
+#   docker compose -f compose.yaml -f exemples/compose.exemples.yaml up -d
+# Remplace contracts/ (mock Maintenance), bpmn/, esb1/ et esb2/ par les dossiers de exemples/, et fait
+# passer la vérification de disponibilité du Booking Service par l'ESB 1 ; le reste ne change pas.
+# Les chemins sont relatifs à la racine du dépôt (dossier du premier fichier -f).
+# « !override » remplace toute la liste des volumes d'un ESB (Docker Compose 2.24 ou plus récent).
+
+services:
+  maintenance-service:
+    volumes:
+      - ./exemples/contracts:/contracts:ro
+
+  # L'ESB 1 de la démo a une API /vehicles : Booking Service -> ESB 1 -> vrai Fleet Service.
+  booking-service:
+    environment:
+      FLEET_URL: http://esb1:8290
+
+  camunda:
+    volumes:
+      - ./exemples/bpmn:/camunda/configuration/resources:ro
+
+  esb1:
+    volumes: !override
+      - ./infra/wso2mi/rentigo.toml:/home/wso2carbon/rentigo.toml:ro
+      - ./exemples/esb1/apis:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/api:ro
+      - ./exemples/esb1/endpoints:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/endpoints:ro
+
+  esb2:
+    volumes: !override
+      - ./infra/wso2mi/rentigo.toml:/home/wso2carbon/rentigo.toml:ro
+      - ./exemples/esb2/apis:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/api:ro
+      - ./exemples/esb2/endpoints:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/endpoints:ro

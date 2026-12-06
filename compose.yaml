@@ -1,0 +1,240 @@
+# Rentigo – plateforme de l'étape 3 (périmètre réduit : location + maintenance).
+#
+#   docker compose up -d           démarre tout (le 1er démarrage construit l'image Camunda : quelques minutes)
+#   docker compose ps              état des conteneurs
+#   docker compose logs -f esb1    journal d'un conteneur
+#
+# Tous les conteneurs sont sur le réseau rentigo-net et se joignent par leur nom de service (http://esb1:8290, ...).
+# Dans docker ps, ils s'appellent rentigo-<service> (rentigo-esb1, ...) : pas de conflit avec les
+# conteneurs d'autres projets qui s'appellent déjà postgres ou camunda.
+# Chaque conteneur utilise le même port à l'intérieur et sur le PC (http://localhost:8290, ...) ;
+# seuls les ports de postgres et camunda côté PC se règlent dans un fichier .env (voir README.md).
+# Ports, conventions et branchement des vrais services : README.md. Identifiants de démo uniquement.
+
+name: rentigo
+
+# Réglages communs aux deux WSO2 Micro Integrator.
+x-mi: &mi
+  image: wso2/wso2mi:4.7.0
+  restart: unless-stopped
+  # Au démarrage du conteneur, une seule fois : applique le décalage de ports MI_PORT_OFFSET
+  # (ESB 2 : 11, donc 8291), ajoute infra/wso2mi/rentigo.toml au deployment.toml de l'image,
+  # puis lance le MI normalement.
+  entrypoint:
+    - /bin/bash
+    - -c
+    - |
+      TOML="$${WSO2_SERVER_HOME}/conf/deployment.toml"
+      if ! grep -q "rentigo-additions" "$${TOML}"; then
+        if [ "$${MI_PORT_OFFSET:-0}" != "0" ] && ! grep -q "^offset[[:space:]]*=" "$${TOML}"; then
+          sed -i "s/^\[server\][[:space:]]*$$/[server]\noffset = $${MI_PORT_OFFSET}/" "$${TOML}"
+        fi
+        { echo; cat /home/wso2carbon/rentigo.toml; } >> "$${TOML}"
+      fi
+      exec /home/wso2carbon/docker-entrypoint.sh
+
+services:
+  # ------------------------------------------------------------------ données
+  postgres:                    # les 4 bases des services ; tables et données de test : scripts de Sarra
+    container_name: rentigo-postgres
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres          # compte d'administration (celui des commandes de Sarra)
+      POSTGRES_PASSWORD: postgres
+      TZ: Africa/Tunis
+    # Port côté PC réglable dans un fichier .env (POSTGRES_HOST_PORT=5433) si 5432 est déjà pris.
+    # Les conteneurs, eux, utilisent toujours postgres:5432.
+    ports: ["${POSTGRES_HOST_PORT:-5432}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/db/init:/docker-entrypoint-initdb.d:ro   # 00 à 05, lancés une seule fois, sur un volume vide
+      - ./infra/db/tests:/tests:ro                       # tests SQL de Sarra : psql -U postgres -f /tests/...
+    healthcheck:
+      # « healthy » seulement quand les scripts de infra/db/init ont tous tourné sans erreur : pendant
+      # l'initialisation, PostgreSQL n'écoute pas en TCP (127.0.0.1), et la requête lit la table du
+      # script de maintenance_db (04) avec maintenance_svc, qui n'a ce droit qu'après 99_grants.sql.
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U maintenance_svc -d maintenance_db -tAc 'SELECT 1 FROM maintenance_order LIMIT 1' >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ------------------------------------------------------------------ processus
+  camunda:                     # Camunda 7.24 Run : Cockpit, Tasklist, Admin, API REST, connecteur HTTP
+    container_name: rentigo-camunda
+    build: ./infra/camunda
+    image: rentigo/camunda-run:7.24.0
+    init: true
+    restart: unless-stopped
+    environment:
+      TZ: Africa/Tunis
+      # Base interne de Camunda (instances, historique), gardée dans le volume camunda-data
+      SPRING_DATASOURCE_URL: "jdbc:h2:/camunda/data/process-engine;TRACE_LEVEL_FILE=0;DB_CLOSE_ON_EXIT=FALSE"
+    # Port côté PC réglable dans .env (CAMUNDA_HOST_PORT=8180) si 8080 est déjà pris.
+    ports: ["${CAMUNDA_HOST_PORT:-8080}:8080"]
+    volumes:
+      - ./bpmn:/camunda/configuration/resources:ro   # .bpmn et .form de bpmn/, déployés à chaque démarrage
+      - camunda-data:/camunda/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  # ------------------------------------------------------------------ ESB
+  esb1:                        # ESB 1 (Eya) : /customers, /vehicles, /bookings, /contracts, /notifications
+    <<: *mi
+    container_name: rentigo-esb1
+    environment:
+      TZ: Africa/Tunis
+    ports: ["8290:8290", "8253:8253", "9164:9164"]
+    volumes:
+      - ./infra/wso2mi/rentigo.toml:/home/wso2carbon/rentigo.toml:ro
+      - ./esb1/src/main/wso2mi/artifacts/apis:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/api:ro
+      - ./esb1/src/main/wso2mi/artifacts/endpoints:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/endpoints:ro
+      - ./esb1/src/main/wso2mi/artifacts/sequences:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/sequences:ro
+      - ./esb1/src/main/wso2mi/artifacts/templates:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/templates:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8290' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  esb2:                        # ESB 2 (Adam B.) : /maintenance-orders
+    <<: *mi
+    container_name: rentigo-esb2
+    environment:
+      TZ: Africa/Tunis
+      # Le MI ajoute ce décalage à 8280, 8243 et 9154 ; par défaut il vaut 10 (ESB 1 : 8290, 8253, 9164).
+      # 11 donne 8291, 8254 et 9165 : mêmes ports dans le conteneur et sur le PC.
+      MI_PORT_OFFSET: "11"
+    ports: ["8291:8291", "8254:8254", "9165:9165"]
+    volumes:
+      - ./infra/wso2mi/rentigo.toml:/home/wso2carbon/rentigo.toml:ro
+      - ./esb2/src/main/wso2mi/artifacts/apis:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/api:ro
+      - ./esb2/src/main/wso2mi/artifacts/endpoints:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/endpoints:ro
+      - ./esb2/src/main/wso2mi/artifacts/sequences:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/sequences:ro
+      - ./esb2/src/main/wso2mi/artifacts/templates:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/templates:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8291' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # ------------------------------------------------------------------ services métier
+  # Customer Repository, Fleet Service et Booking Service : vrais services Node.js. Maintenance démarre
+  # en mock Prism, servi depuis son contrat OpenAPI dans contracts/ (Yassine). Ports : ceux des contrats.
+  # --multiprocess=false : le mode multiprocessus de Prism 5.15 plante dans un conteneur.
+  # Quand le vrai service est prêt : supprimer les 4 lignes « mock », décommenter les 3 lignes
+  # « vrai service », puis : docker compose up -d --build <nom du service>  (voir README.md).
+
+  customer-service:            # Customer Repository (Yassine), derrière l'ESB 1 : vrai service Node.js
+    container_name: rentigo-customer-service
+    init: true
+    # --- vrai service ---
+    build: ./services/customer-repository
+    restart: unless-stopped
+    depends_on: { postgres: { condition: service_healthy } }
+    ports: ["8081:8081"]
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://customer_svc:customer_svc@postgres:5432/customer_db
+      TZ: Africa/Tunis
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  fleet-service:               # Fleet Service (Oussama), derrière l'ESB 1 ; seul à écrire Vehicle.status ; faux POST /notifications
+    container_name: rentigo-fleet-service
+    init: true
+    # --- vrai service ---
+    build: ./services/fleet-service
+    restart: unless-stopped
+    depends_on: { postgres: { condition: service_healthy } }
+    ports: ["8082:8082"]
+    environment:
+      PORT: "8082"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: fleet_db
+      DB_USER: fleet_svc
+      DB_PASSWORD: fleet_svc
+      TZ: Africa/Tunis
+    # Les fausses notifications vont dans logs/notifications.log, dans le conteneur :
+    #   docker compose exec fleet-service cat logs/notifications.log
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8082/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  booking-service:             # Booking Service (Sarra), derrière l'ESB 1 : vrai service Node.js
+    container_name: rentigo-booking-service
+    init: true
+    # --- vrai service ---
+    build: ./services/booking-service
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      fleet-service: { condition: service_healthy }
+    ports: ["8083:8083"]
+    environment:
+      PORT: "8083"
+      DATABASE_URL: postgres://booking_svc:booking_svc@postgres:5432/booking_db
+      # Vérification synchrone de la disponibilité avant chaque réservation : directement auprès du
+      # Fleet Service pour l'instant ; quand l'ESB 1 aura son API /vehicles (Eya) : http://esb1:8290
+      FLEET_URL: http://fleet-service:8082
+      # disabled : pas de vérification (la base refuse quand même les doubles réservations)
+      FLEET_CHECK: enabled
+      TZ: Africa/Tunis
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8083/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  maintenance-service:         # Maintenance Service (Adam B.), derrière l'ESB 2
+    container_name: rentigo-maintenance-service
+    init: true
+    # --- mock ---
+    image: stoplight/prism:5.15.10
+    command: mock -h 0.0.0.0 -p 8084 --multiprocess=false /contracts/maintenance.yaml
+    volumes: ["./contracts:/contracts:ro"]
+    restart: on-failure:5
+    # --- vrai service ---
+    # build: ./services/maintenance-service
+    # restart: unless-stopped
+    # depends_on: { postgres: { condition: service_healthy } }
+    ports: ["8084:8084"]
+    environment:
+      PORT: "8084"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: maintenance_db
+      DB_USER: maintenance_svc
+      DB_PASSWORD: maintenance_svc
+      TZ: Africa/Tunis
+
+  # ------------------------------------------------------------------ gateway (optionnelle)
+  api-manager:                 # WSO2 API Manager (Cyrine) : docker compose --profile gateway up -d
+    container_name: rentigo-api-manager
+    image: wso2/wso2am:4.7.0
+    profiles: ["gateway"]
+    restart: unless-stopped
+    ports: ["9443:9443", "8243:8243", "8280:8280"]
+
+networks:
+  default:
+    name: rentigo-net          # le réseau commun : chaque conteneur y est joignable par son nom
+
+volumes:
+  pgdata:
+  camunda-data:

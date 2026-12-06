@@ -1,0 +1,44 @@
+# Contrat minimal pour la démo (exemples/). Le vrai contrat du Maintenance Service est celui de Yassine.
+openapi: 3.0.3
+info:
+  title: Maintenance Service (exemple pour la démo)
+  version: 0.0.1
+paths:
+  /maintenance-orders:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Ordre de maintenance ouvert
+          content:
+            application/json:
+              example:
+                orderId: MNT-000001
+                status: OPEN
+  /maintenance-orders/{id}:
+    put:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Ordre de maintenance clôturé
+          content:
+            application/json:
+              example:
+                orderId: MNT-000001
+                status: CLOSED
