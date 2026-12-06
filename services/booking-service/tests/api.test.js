@@ -6,8 +6,10 @@ const http = require('node:http');
 
 const unavailable = new Set(['VEH-000009']);
 let fleetUp = true;
+let fleetEmpty = false; // 202 without a body, as an ESB with an empty fault sequence answers
 const fleet = http.createServer((req, res) => {
   if (!fleetUp) { res.writeHead(500); return res.end(); }
+  if (fleetEmpty) { res.writeHead(202); return res.end(); }
   const vehicleId = new URL(req.url, 'http://x').searchParams.get('vehicleId');
   const list = unavailable.has(vehicleId) ? [] : [{ vehicleId, status: 'AVAILABLE' }];
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -119,6 +121,14 @@ test('Fleet Service down gives 503', async () => {
   fleetUp = false;
   const res = await call('POST', '/bookings', bookingBody('VEH-000007', at(20), at(22)), { 'Idempotency-Key': key() });
   fleetUp = true;
+  assert.equal(res.status, 503);
+  assert.equal(res.body.code, 'FLEET_SERVICE_UNAVAILABLE');
+});
+
+test('Fleet answer without a body (202 from an ESB) gives 503, not 500', async () => {
+  fleetEmpty = true;
+  const res = await call('POST', '/bookings', bookingBody('VEH-000007', at(24), at(26)), { 'Idempotency-Key': key() });
+  fleetEmpty = false;
   assert.equal(res.status, 503);
   assert.equal(res.body.code, 'FLEET_SERVICE_UNAVAILABLE');
 });

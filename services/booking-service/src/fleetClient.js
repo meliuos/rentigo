@@ -26,7 +26,15 @@ async function assertVehicleAvailable(vehicleId, pickupDateTime, returnDateTime,
       `The Fleet Service answered ${response.status} to the availability check.`);
   }
 
-  const body = await response.json();
+  // A 2xx answer without a JSON body (for example 202 from an ESB whose fault sequence sends nothing back)
+  // is not an availability list: treated like an unreachable Fleet Service, not as a server error.
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Problem(503, 'FLEET_SERVICE_UNAVAILABLE', 'Fleet Service error',
+      `The Fleet Service answered ${response.status} without a JSON body to the availability check.`);
+  }
   const vehicles = Array.isArray(body) ? body : body.vehicles || body.items || [];
   if (!vehicles.some((v) => v.vehicleId === vehicleId)) {
     throw new Problem(409, 'VEHICLE_UNAVAILABLE', 'Vehicle unavailable',
