@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Response side of every ESB 2 API: one log line with the status, same correlation id as the request -->
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="esb2-trace-out">
+    <property name="X-Correlation-Id" scope="transport" type="STRING" expression="get-property('correlationId')"/>
+    <log level="custom" category="INFO">
+        <property name="esb" value="ESB2"/>
+        <property name="direction" value="response"/>
+        <property name="correlationId" expression="get-property('correlationId')"/>
+        <property name="method" expression="get-property('requestMethod')"/>
+        <property name="path" expression="get-property('requestPath')"/>
+        <property name="status" expression="get-property('axis2', 'HTTP_SC')"/>
+    </log>
+</sequence>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ESB 2 (back-office) - /maintenance-orders, used by the maintenance process (B.4 steps 2 and 9).
+  Camunda -> ESB 2 -> Maintenance Service. Contract: contracts/maintenance.yaml.
+  The ESB does not read the body: requests and answers (201, 200, 4xx problem+json) pass through unchanged.
+  It adds the correlation id when missing, logs every call, and answers 503 RFC 7807 when the service is down.
+-->
+<api xmlns="http://ws.apache.org/ns/synapse" name="MaintenanceOrdersAPI" context="/maintenance-orders">
+    <!-- POST /maintenance-orders: open an order (Idempotency-Key forwarded as is) -->
+    <resource methods="POST" url-mapping="/">
+        <inSequence>
+            <sequence key="esb2-trace-in"/>
+            <call>
+                <endpoint key="MaintenanceServiceEP"/>
+            </call>
+            <sequence key="esb2-trace-out"/>
+            <respond/>
+        </inSequence>
+        <faultSequence>
+            <sequence key="esb2-fault"/>
+        </faultSequence>
+    </resource>
+    <!-- GET /maintenance-orders/{orderId}: read; PUT: close the order -->
+    <resource methods="GET PUT" uri-template="/{orderId}">
+        <inSequence>
+            <sequence key="esb2-trace-in"/>
+            <call>
+                <endpoint key="MaintenanceServiceEP"/>
+            </call>
+            <sequence key="esb2-trace-out"/>
+            <respond/>
+        </inSequence>
+        <faultSequence>
+            <sequence key="esb2-fault"/>
+        </faultSequence>
+    </resource>
+</api>

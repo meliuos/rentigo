@@ -1,0 +1,10 @@
+
+# Added by esb2/Dockerfile to the end of deployment.toml.
+# RFC 7807 errors (application/problem+json) are JSON: build and format them like application/json.
+[[custom_message_formatters]]
+class = "org.apache.synapse.commons.json.JsonStreamFormatter"
+content_type = "application/problem+json"
+
+[[custom_message_builders]]
+class = "org.apache.synapse.commons.json.JsonStreamBuilder"
+content_type = "application/problem+json"

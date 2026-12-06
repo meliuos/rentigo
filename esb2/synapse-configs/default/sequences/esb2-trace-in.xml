@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Request side of every ESB 2 API (C.4 traceability rules):
+  - keeps the X-Correlation-Id created at the entry point (gateway or Camunda), or creates one;
+  - X-Agency-Id, X-Employee-Id and Idempotency-Key are forwarded unchanged (transport headers pass through);
+  - one log line per call, read by the Event Log later.
+-->
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="esb2-trace-in">
+    <filter xpath="string-length(get-property('transport', 'X-Correlation-Id')) = 0">
+        <then>
+            <property name="X-Correlation-Id" scope="transport" type="STRING"
+                      expression="concat('esb2-', substring-after(get-property('MessageID'), 'urn:uuid:'))"/>
+        </then>
+    </filter>
+    <property name="correlationId" expression="get-property('transport', 'X-Correlation-Id')"/>
+    <property name="requestMethod" expression="get-property('axis2', 'HTTP_METHOD')"/>
+    <property name="requestPath" expression="get-property('REST_FULL_REQUEST_PATH')"/>
+    <log level="custom" category="INFO">
+        <property name="esb" value="ESB2"/>
+        <property name="direction" value="request"/>
+        <property name="correlationId" expression="get-property('correlationId')"/>
+        <property name="method" expression="get-property('requestMethod')"/>
+        <property name="path" expression="get-property('requestPath')"/>
+        <property name="agencyId" expression="get-property('transport', 'X-Agency-Id')"/>
+        <property name="employeeId" expression="get-property('transport', 'X-Employee-Id')"/>
+        <property name="idempotencyKey" expression="get-property('transport', 'Idempotency-Key')"/>
+    </log>
+</sequence>

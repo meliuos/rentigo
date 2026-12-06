@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Maintenance Service (port 8084, docker-compose name maintenance-service).
+  Address endpoint: the rest of the path (/{orderId}) and the query string are appended to the uri.
+  10 s timeout, then the fault sequence answers 503. Suspension is disabled so that the endpoint works
+  again as soon as the service is back (Camunda already retries 3 times every 10 s).
+-->
+<endpoint xmlns="http://ws.apache.org/ns/synapse" name="MaintenanceServiceEP">
+    <address uri="http://maintenance-service:8084/maintenance-orders">
+        <timeout>
+            <duration>10000</duration>
+            <responseAction>fault</responseAction>
+        </timeout>
+        <suspendOnFailure>
+            <errorCodes>-1</errorCodes>
+            <initialDuration>0</initialDuration>
+            <progressionFactor>1.0</progressionFactor>
+            <maximumDuration>0</maximumDuration>
+        </suspendOnFailure>
+        <markForSuspension>
+            <errorCodes>-1</errorCodes>
+        </markForSuspension>
+    </address>
+</endpoint>
