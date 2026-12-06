@@ -23,6 +23,22 @@
             <!-- Renvoie à l'appelant le code HTTP et le corps de la réponse du service. -->
             <respond/>
         </inSequence>
-        <faultSequence/>
+        <!-- Service injoignable, ou endpoint suspendu après un échec : réponse 503 tout de suite.
+             Avec une faultSequence vide, l'appelant n'a aucune réponse (il attend) ou reçoit un 202 vide. -->
+        <faultSequence>
+            <log level="custom">
+                <property name="X-Correlation-Id" expression="$trp:X-Correlation-Id"/>
+                <property name="erreur" expression="$ctx:ERROR_MESSAGE"/>
+            </log>
+            <payloadFactory media-type="json">
+                <format>{"type":"https://rentigo.tn/problems/service-unavailable","title":"Service unavailable","status":503,"code":"SERVICE_UNAVAILABLE","detail":"ESB 1 could not reach the Fleet Service."}</format>
+                <args/>
+            </payloadFactory>
+            <property name="HTTP_SC" value="503" scope="axis2"/>
+            <property name="messageType" value="application/json" scope="axis2"/>
+            <!-- Une requête GET n'a pas de corps : sans cette ligne, la réponse partirait sans corps. -->
+            <property name="NO_ENTITY_BODY" action="remove" scope="axis2"/>
+            <respond/>
+        </faultSequence>
     </resource>
 </api>

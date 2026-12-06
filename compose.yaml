@@ -188,9 +188,8 @@ services:
     # --- vrai service ---
     build: ./services/booking-service
     restart: unless-stopped
-    depends_on:
-      postgres: { condition: service_healthy }
-      fleet-service: { condition: service_healthy }
+    # Pas de depends_on sur fleet-service : en mode réparti, le Fleet Service tourne sur un autre portable.
+    depends_on: { postgres: { condition: service_healthy } }
     ports: ["8083:8083"]
     environment:
       PORT: "8083"

@@ -162,22 +162,29 @@ Pour la démo seulement.
 
 ## Mode réparti : une partie par portable
 
-Le même dépôt permet de faire tourner chaque partie sur le portable de son responsable, reliées par les ESB.
+Chaque partie tourne sur le portable de son responsable, avec sa propre base ; les portables communiquent par les ESB.
 
 1. Tous sur le même réseau. Le partage de connexion d'un téléphone marche mieux que le Wi-Fi de l'école, qui bloque souvent les échanges entre PC.
-2. Chacun relève son adresse IPv4 avec `ipconfig`.
-3. Sur chaque portable : `copy infra\compose.override.example.yaml compose.override.yaml` (Mac, Linux : `cp`), puis mettre les vraies adresses. Ce fichier n'est pas versionné et Docker le lit tout seul. Modèle : [infra/compose.override.example.yaml](infra/compose.override.example.yaml).
-4. Chacun lance seulement sa partie, par exemple :
+2. Chacun relève son adresse IPv4 avec `ipconfig`. Les six lignes `IP_…` vont dans le `.env` de chaque portable, identiques partout. Modèle : [exemples/demo/ips.env](exemples/demo/ips.env).
+3. Sur chaque portable, copier une fois le fichier du mode réparti à la racine (non versionné, lu tout seul par Docker ; Mac, Linux : `cp`) :
+   - démo, tant que `esb1/`, `esb2/` et `bpmn/` sont vides : `copy exemples\demo\compose.override.yaml compose.override.yaml` ;
+   - avec vos propres fichiers : `copy infra\compose.override.example.yaml compose.override.yaml`.
+4. Pare-feu Windows, dans PowerShell lancé en administrateur :
+   ```powershell
+   Set-NetConnectionProfile -InterfaceAlias Wi-Fi -NetworkCategory Private
+   New-NetFirewallRule -DisplayName "Rentigo demo" -Direction Inbound -Protocol TCP -LocalPort 8080,8081,8082,8083,8084,8290,8291,8243,8280,9443 -Action Allow -Profile Private
+   ```
+5. Chacun lance seulement sa partie :
    - Yassine : `docker compose up -d postgres customer-service`
    - Oussama : `docker compose up -d postgres fleet-service`
    - Sarra : `docker compose up -d postgres booking-service`
    - Eya : `docker compose up -d esb1`
-   - Adam B. : `docker compose up -d postgres maintenance-service esb2`
-   - le portable de la démo : `docker compose up -d camunda`
-5. Pare-feu Windows : autoriser Docker Desktop sur les réseaux privés, et déclarer le réseau partagé comme « Privé ».
-6. Test depuis un autre portable : `curl.exe -i http://<adresse d'Oussama>:8082/vehicles/availability`. Toute réponse HTTP, même une erreur 4xx, prouve que la connexion passe.
+   - Adam B. : `docker compose up -d maintenance-service esb2`
+   - Mootez : `docker compose up -d camunda`
+   - Cyrine (optionnel) : `docker compose --profile gateway up -d api-manager`
+6. Démo, depuis le portable du projecteur : `powershell -ExecutionPolicy Bypass -File exemples\demo\scenario.ps1` (une seule étape : `-Step 0`). L'étape 0 vérifie que chaque portable répond et que les données de départ sont propres.
 
-Les noms et les ports ne changent pas ; seules les adresses du fichier override changent.
+Les noms et les ports ne changent pas ; seules les adresses du `.env` changent. Après une répétition, Sarra et Oussama remettent leur base à zéro : `docker compose down -v`, puis leur commande `up -d`.
 
 ## Réglages propres à un PC (.env)
 
@@ -205,20 +212,21 @@ Seule l'adresse depuis le PC change (`localhost:5433`, http://localhost:8180/cam
 
 L'image Docker de Camunda 7 n'est plus disponible sur Docker Hub. [infra/camunda/Dockerfile](infra/camunda/Dockerfile) construit donc l'image à partir de l'archive officielle Camunda 7.24 Run (Community Edition, la dernière version communautaire) et y ajoute le connecteur HTTP, absent de Run, après vérification de son empreinte SHA-1. Si l'archive disparaît un jour, Operaton (`operaton/operaton`), un fork de Camunda 7, est la solution de repli.
 
-## État au 6 décembre 2026
+## État au 7 décembre 2026
 
-Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), à partir de volumes vides, avec les bases de Sarra, le Customer Repository de Yassine, le Fleet Service d'Oussama, le Booking Service de Sarra et les fichiers d'exemple : 54 vérifications, toutes passées.
+Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), à partir de volumes vides, avec les bases de Sarra, le Customer Repository de Yassine, le Fleet Service d'Oussama, le Booking Service de Sarra et les fichiers d'exemple : 70 vérifications, toutes passées.
 
 - `docker compose up` : les 8 conteneurs sont prêts en 19 secondes (images déjà construites) ; environ 2,2 Go de mémoire au démarrage.
 - PostgreSQL 17 : les 7 scripts de `infra/db/init/` tournent sans erreur ; tables et données de test présentes ; chaque compte lit et écrit dans sa base et ne peut pas ouvrir celle d'un autre ; fuseau `Africa/Tunis`.
-- Tests : `test_constraints.sql` 22 PASS sur 22 ; `demo_double_booking.sql` refuse le chevauchement ; `node --test` : les 6 tests du Booking Service et les 15 du Customer Repository passent, chacun avec son compte (`booking_svc`, `customer_svc`). Le Fleet Service n'a pas encore de tests.
+- Tests : `test_constraints.sql` 22 PASS sur 22 ; `demo_double_booking.sql` refuse le chevauchement ; `node --test` : les 7 tests du Booking Service et les 15 du Customer Repository passent, chacun avec son compte (`booking_svc`, `customer_svc`). Le Fleet Service n'a pas encore de tests.
 - Customer Repository : le client de test est trouvé par sa pièce d'identité (`CUS-000001`).
 - Fleet Service : 10 véhicules disponibles ; véhicule inconnu : 404 en `application/problem+json` ; `AVAILABLE` → `IN_MAINTENANCE` → `AVAILABLE` avec le compte `fleet_svc` ; transition interdite : 409 `INVALID_STATUS_TRANSITION` ; `POST /notifications` écrit dans `logs/notifications.log`.
 - Booking Service → Fleet Service (appel direct) : un véhicule en maintenance est refusé (409 `VEHICLE_UNAVAILABLE`), puis accepté une fois revenu `AVAILABLE` (201).
 - Démo des exemples (`exemples/compose.exemples.yaml`) : Booking → ESB 1 → Fleet : 201, même réponse si la même `Idempotency-Key` revient, 409 sur une période qui chevauche, 409 pour un véhicule mis en maintenance à travers l'ESB 1 ; une erreur RFC 7807 du Fleet Service traverse l'ESB 1, qui en lit le titre ; ESB 2 → mock Maintenance : 201 ; Camunda → ESB 1 → ESB 2 : 200, 404 et 201 dans les variables ; voir [exemples/README.md](exemples/README.md).
+- Mode réparti, répété sur un seul PC (`exemples/demo`, les six adresses du `.env` = l'adresse du PC) : chaque conteneur joint les autres par cette adresse ; les 11 étapes de `scenario.ps1` donnent le résultat attendu ; `demo-002` apparaît dans les journaux de Booking, de l'ESB 1 et de Fleet. Fleet arrêté : 503 tout de suite, de l'ESB 1 comme du Booking Service ; Fleet relancé : 201 avec la même `Idempotency-Key`, quelques secondes plus tard.
 - Redémarrage de `postgres` : les scripts ne sont pas relancés ; aucun service ne s'arrête (chacun écrit la connexion coupée dans son journal) et les trois répondent de nouveau dès que PostgreSQL est relancé.
 - Un script SQL en erreur (essai avec une division par zéro) laisse `postgres` `unhealthy`.
 - Camunda : Cockpit, Tasklist et Admin répondent (demo / demo) ; le BPMN du dossier monté est déployé au démarrage.
-- `docker compose config` valide aussi avec le profil `gateway` et en mode réparti.
+- `docker compose config` valide aussi avec le profil `gateway` et en mode réparti ; sans adresses dans `.env`, le message nomme celle qui manque.
 
-Pas encore testé : l'API Manager (profil `gateway`), le mode réparti sur plusieurs portables, les APIs d'Eya et d'Adam B. (dossiers `esb1/` et `esb2/` encore vides), les BPMN `rental` et `maintenance` et le vrai Maintenance Service (pas encore écrits).
+Pas encore testé : l'API Manager (profil `gateway`), le mode réparti sur plusieurs vrais portables (répété sur un seul PC), les APIs d'Eya et d'Adam B. (dossiers `esb1/` et `esb2/` encore vides), les BPMN `rental` et `maintenance` et le vrai Maintenance Service (pas encore écrits).

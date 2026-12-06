@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <endpoint xmlns="http://ws.apache.org/ns/synapse" name="ExempleFleetEP">
     <!-- Adresse du service sur le réseau Docker : nom du service et port, jamais localhost. -->
-    <address uri="http://fleet-service:8082/vehicles"/>
+    <address uri="http://fleet-service:8082/vehicles">
+        <!-- Après un échec de connexion, l'ESB suspend l'endpoint : il n'appelle plus le service et passe
+             directement à la faultSequence de l'API (réponse 503). WSO2 MI suspend 30 s par défaut ;
+             5 s ici, pour que la reprise du service se voie vite. -->
+        <suspendOnFailure>
+            <initialDuration>5000</initialDuration>
+            <progressionFactor>1.0</progressionFactor>
+            <maximumDuration>5000</maximumDuration>
+        </suspendOnFailure>
+    </address>
 </endpoint>

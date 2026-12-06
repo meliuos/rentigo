@@ -1,6 +1,7 @@
 # Réglages propres à chaque portable : ports (.env) et adresses du mode réparti
 .env
-compose.override.yaml
+# « / » : seulement à la racine ; exemples/demo/compose.override.yaml reste versionné
+/compose.override.yaml
 
 # Sorties de build
 target/

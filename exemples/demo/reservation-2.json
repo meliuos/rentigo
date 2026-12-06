@@ -1,0 +1,9 @@
+{
+  "customerId": "CUS-000002",
+  "vehicleId": "VEH-000003",
+  "channel": "AGENCY",
+  "pickupAgencyId": "AGY-001",
+  "returnAgencyId": "AGY-001",
+  "pickupDateTime": "2027-03-10T09:00:00+01:00",
+  "returnDateTime": "2027-03-12T09:00:00+01:00"
+}

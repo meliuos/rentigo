@@ -1,8 +1,10 @@
-# Mode réparti (optionnel) : chaque partie tourne sur le portable de son responsable.
+# Mode réparti avec vos propres fichiers (esb1/, esb2/, bpmn/) : chaque partie tourne sur le portable
+# de son responsable. Pour la démo avec les exemples : exemples/demo/compose.override.yaml.
 #
 # 1. Copier ce fichier à la racine du dépôt sous le nom compose.override.yaml (non versionné) :
 #      copy infra\compose.override.example.yaml compose.override.yaml
-# 2. Remplacer les adresses par celles des portables (ipconfig, ligne « Adresse IPv4 »).
+# 2. Ajouter à .env les adresses des portables (ipconfig, ligne « Adresse IPv4 ») ; modèle :
+#    exemples/demo/ips.env. Les mêmes lignes sur tous les portables.
 # 3. Chacun lance seulement ses conteneurs, par exemple : docker compose up -d esb1
 #
 # Les ESB et Camunda appellent les autres par leur nom (http://booking-service:8083, ...) :
@@ -12,19 +14,25 @@
 services:
   esb1:                                   # portable d'Eya
     extra_hosts:
-      - "customer-service:192.168.1.21"   # portable de Yassine
-      - "fleet-service:192.168.1.22"      # portable d'Oussama
-      - "booking-service:192.168.1.23"    # portable de Sarra
+      - "customer-service:${IP_YASSINE:?IP_YASSINE manque dans .env}"
+      - "fleet-service:${IP_OUSSAMA:?IP_OUSSAMA manque dans .env}"
+      - "booking-service:${IP_SARRA:?IP_SARRA manque dans .env}"
 
   esb2:                                   # portable d'Adam B.
     extra_hosts:
-      - "maintenance-service:192.168.1.24"
+      - "maintenance-service:${IP_ADAM:?IP_ADAM manque dans .env}"
 
-  camunda:                                # portable qui fait tourner Camunda
+  camunda:                                # portable de Mootez
     extra_hosts:
-      - "esb1:192.168.1.30"
-      - "esb2:192.168.1.24"
+      - "esb1:${IP_EYA:?IP_EYA manque dans .env}"
+      - "esb2:${IP_ADAM}"
 
-  booking-service:                        # le Booking Service appelle le Fleet Service (l'ESB 1 plus tard)
+  booking-service:                        # portable de Sarra : Fleet Service en direct, ou ESB 1 (FLEET_URL)
     extra_hosts:
-      - "fleet-service:192.168.1.22"
+      - "fleet-service:${IP_OUSSAMA}"
+      - "esb1:${IP_EYA}"
+
+  api-manager:                            # portable de Cyrine (optionnel)
+    extra_hosts:
+      - "esb1:${IP_EYA}"
+      - "camunda:${IP_MOOTEZ:?IP_MOOTEZ manque dans .env}"

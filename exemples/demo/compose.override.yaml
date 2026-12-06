@@ -1,0 +1,47 @@
+# Démo sur plusieurs portables. Le même fichier sur tous les portables.
+# 1. copy exemples\demo\compose.override.yaml compose.override.yaml
+# 2. Ajouter à .env les adresses du jour (modèle : exemples\demo\ips.env).
+# 3. Chacun lance seulement ses conteneurs.
+# Les ESB et Camunda chargent les exemples testés. Quand esb1/, esb2/ ou bpmn/ a ses propres fichiers,
+# supprimer le bloc volumes correspondant.
+
+services:
+  esb1:                                   # portable d'Eya
+    extra_hosts:
+      - "customer-service:${IP_YASSINE:?IP_YASSINE manque dans .env}"
+      - "fleet-service:${IP_OUSSAMA:?IP_OUSSAMA manque dans .env}"
+      - "booking-service:${IP_SARRA:?IP_SARRA manque dans .env}"
+    volumes: !override
+      - ./infra/wso2mi/rentigo.toml:/home/wso2carbon/rentigo.toml:ro
+      - ./exemples/esb1/apis:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/api:ro
+      - ./exemples/esb1/endpoints:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/endpoints:ro
+
+  esb2:                                   # portable d'Adam B.
+    extra_hosts:
+      - "maintenance-service:${IP_ADAM:?IP_ADAM manque dans .env}"
+    volumes: !override
+      - ./infra/wso2mi/rentigo.toml:/home/wso2carbon/rentigo.toml:ro
+      - ./exemples/esb2/apis:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/api:ro
+      - ./exemples/esb2/endpoints:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/endpoints:ro
+
+  maintenance-service:                    # portable d'Adam B. : mock avec le contrat de la démo
+    volumes:
+      - ./exemples/contracts:/contracts:ro
+
+  booking-service:                        # portable de Sarra : disponibilité vérifiée à travers l'ESB 1
+    environment:
+      FLEET_URL: http://esb1:8290
+    extra_hosts:
+      - "esb1:${IP_EYA:?IP_EYA manque dans .env}"
+
+  camunda:                                # portable de Mootez : le BPMN d'exemple appelle les 2 ESB
+    extra_hosts:
+      - "esb1:${IP_EYA}"
+      - "esb2:${IP_ADAM}"
+    volumes:
+      - ./exemples/bpmn:/camunda/configuration/resources:ro
+
+  api-manager:                            # portable de Cyrine (optionnel)
+    extra_hosts:
+      - "esb1:${IP_EYA}"
+      - "camunda:${IP_MOOTEZ:?IP_MOOTEZ manque dans .env}"
