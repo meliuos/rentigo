@@ -26,8 +26,9 @@ Contract: [`contracts/maintenance.yaml`](../../contracts/maintenance.yaml).
 
 ## Database
 
-`maintenance_db` is created by `infra/db/init/04_maintenance_db.sql`. This service adds its Idempotency-Key
-table with `infra/db/init/06_maintenance_db_idempotency.sql`.
+`maintenance_db` and the `maintenance_svc` account are created by `infra/db/init/00_create_databases.sql`,
+the table by `04_maintenance_db.sql`. This service adds its Idempotency-Key table with
+`06_maintenance_db_idempotency.sql`; `99_grants.sql` (run last) gives `maintenance_svc` access to both.
 
 ## Run
 
@@ -50,18 +51,13 @@ Checked against the contract with the Prism validating proxy (no violation):
 npx @stoplight/prism-cli proxy contracts/maintenance.yaml http://localhost:8084 --errors -p 4010
 ```
 
-## docker-compose (for the main file)
+## In the platform (`compose.yaml`)
 
-```yaml
-  maintenance-service:
-    build: ../services/maintenance-service
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/maintenance_db
-    ports:
-      - "8084:8084"
-    depends_on:
-      postgres:
-        condition: service_healthy
+The `maintenance-service` block builds this folder and connects with the `maintenance_svc` account
+(`infra/db/init/00` and `99`). With ESB 2:
+
+```bash
+docker compose up -d --build postgres maintenance-service esb2
 ```
 
 ## Example (through ESB 2, host port 8291)

@@ -1,10 +1,10 @@
-# ESB 2 - Back-office (WSO2 Micro Integrator 4.3.0)
+# ESB 2 - Back-office (WSO2 Micro Integrator 4.7.0)
 
 ESB 2 carries the back-office calls (C.4 split by ESB). In the reduced PoC scope it exposes one API,
 `/maintenance-orders`, used by the maintenance process (B.4). Camunda calls ESB 2, never the service directly.
 
 ```
-Camunda (HTTP connector) ──► ESB 2 :8290  /maintenance-orders ──► Maintenance Service :8084 ──► maintenance_db
+Camunda (HTTP connector) ──► esb2:8291 /maintenance-orders ──► maintenance-service:8084 ──► maintenance_db
 ```
 
 ## What ESB 2 does
@@ -20,27 +20,28 @@ Camunda (HTTP connector) ──► ESB 2 :8290  /maintenance-orders ──► Ma
 | Errors | Service down or no answer in 10 s → `esb2-fault`: **503 `SERVICE_UNAVAILABLE`** in RFC 7807. |
 | Retries | Not in the ESB: Camunda retries (R3/PT10S, then incident). The endpoint is never suspended, so it works again as soon as the service is back. |
 
-## Files
+## Files (mounted by `compose.yaml`)
 
-| File | Role |
+| File in `src/main/wso2mi/artifacts/` | Role |
 |---|---|
-| `synapse-configs/default/api/MaintenanceOrdersAPI.xml` | The API and its resources |
-| `synapse-configs/default/endpoints/MaintenanceServiceEP.xml` | Address of the Maintenance Service, 10 s timeout, no suspension |
-| `synapse-configs/default/sequences/esb2-trace-in.xml` | Correlation id + request log |
-| `synapse-configs/default/sequences/esb2-trace-out.xml` | Answer log |
-| `synapse-configs/default/sequences/esb2-fault.xml` | 503 RFC 7807 |
-| `conf/problem-json.toml` | Lets MI build and format `application/problem+json` |
-| `Dockerfile` | `wso2/wso2mi:4.3.0` + the files above |
-| `docker-compose.esb2.yml` | Standalone test: PostgreSQL + Maintenance Service + ESB 2 |
+| `apis/MaintenanceOrdersAPI.xml` | The API and its resources |
+| `endpoints/MaintenanceServiceEP.xml` | `http://maintenance-service:8084/maintenance-orders`, 10 s timeout, no suspension |
+| `sequences/esb2-trace-in.xml` | Correlation id + request log |
+| `sequences/esb2-trace-out.xml` | Answer log |
+| `sequences/esb2-fault.xml` | 503 RFC 7807 |
+
+`application/problem+json` is handled by the shared `infra/wso2mi/rentigo.toml` (Mootez), added to both MIs.
+ESB 2 runs with port offset 11: **8291** inside the container and on the PC.
 
 ## Run
 
-```bash
-docker compose -f esb2/docker-compose.esb2.yml up --build
-```
+From the repository root:
 
-ESB 2 listens on **8290 in the container, 8291 on the host** (ESB 1 keeps 8290). In the Docker network,
-Camunda calls `http://esb2:8290/maintenance-orders`.
+```bash
+docker compose up -d --build postgres maintenance-service esb2
+docker compose restart esb2          # after changing a file here
+docker compose logs esb2 | grep ESB2 # request / response / fault lines
+```
 
 ## Demo checks
 
@@ -49,19 +50,18 @@ Camunda calls `http://esb2:8290/maintenance-orders`.
 curl -i -X POST localhost:8291/maintenance-orders -H 'Idempotency-Key: demo-open-1' ...
 
 # 503 when the service is down
-docker compose -f esb2/docker-compose.esb2.yml stop maintenance-service
+docker compose stop maintenance-service
 curl -i localhost:8291/maintenance-orders/MNT-000001 -H 'X-Correlation-Id: demo-503'
 # → 503 application/problem+json, code SERVICE_UNAVAILABLE, correlationId demo-503
-
-docker compose -f esb2/docker-compose.esb2.yml logs esb2 | grep ESB2   # request / response / fault lines
+docker compose start maintenance-service
 ```
 
 ## For the BPMN (Youssef S.)
 
 | B.4 step | Call | Answer used |
 |---|---|---|
-| 2 Open maintenance order | `POST http://esb2:8290/maintenance-orders`, `Idempotency-Key: <businessKey>-OpenMaintenanceOrder` | `orderId` from the 201 body |
-| 9 Close maintenance order | `PUT http://esb2:8290/maintenance-orders/${orderId}` with `status`, `report`, `cost` | 200 |
+| 2 Open maintenance order | `POST http://esb2:8291/maintenance-orders`, `Idempotency-Key: <businessKey>-OpenMaintenanceOrder` | `orderId` from the 201 body |
+| 9 Close maintenance order | `PUT http://esb2:8291/maintenance-orders/${orderId}` with `status`, `report`, `cost` | 200 |
 
 `409 OPEN_ORDER_EXISTS` at step 2 means the car is already in maintenance: model it as a business error, not a retry.
 
