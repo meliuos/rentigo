@@ -1,0 +1,13 @@
+{
+  "name": "rentigo-fleet-service",
+  "version": "1.0.0",
+  "description": "Rentigo Fleet Service (owner of Vehicle.status) + fake Notification service",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}
