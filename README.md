@@ -207,7 +207,7 @@ L'image Docker de Camunda 7 n'est plus disponible sur Docker Hub. [infra/camunda
 
 ## État au 6 décembre 2026
 
-Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), à partir de volumes vides, avec les bases de Sarra, le Customer Repository de Yassine, le Fleet Service d'Oussama, le Booking Service de Sarra et les fichiers d'exemple : 53 vérifications, toutes passées.
+Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), à partir de volumes vides, avec les bases de Sarra, le Customer Repository de Yassine, le Fleet Service d'Oussama, le Booking Service de Sarra et les fichiers d'exemple : 54 vérifications, toutes passées.
 
 - `docker compose up` : les 8 conteneurs sont prêts en 19 secondes (images déjà construites) ; environ 2,2 Go de mémoire au démarrage.
 - PostgreSQL 17 : les 7 scripts de `infra/db/init/` tournent sans erreur ; tables et données de test présentes ; chaque compte lit et écrit dans sa base et ne peut pas ouvrir celle d'un autre ; fuseau `Africa/Tunis`.
@@ -216,7 +216,7 @@ Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), �
 - Fleet Service : 10 véhicules disponibles ; véhicule inconnu : 404 en `application/problem+json` ; `AVAILABLE` → `IN_MAINTENANCE` → `AVAILABLE` avec le compte `fleet_svc` ; transition interdite : 409 `INVALID_STATUS_TRANSITION` ; `POST /notifications` écrit dans `logs/notifications.log`.
 - Booking Service → Fleet Service (appel direct) : un véhicule en maintenance est refusé (409 `VEHICLE_UNAVAILABLE`), puis accepté une fois revenu `AVAILABLE` (201).
 - Démo des exemples (`exemples/compose.exemples.yaml`) : Booking → ESB 1 → Fleet : 201, même réponse si la même `Idempotency-Key` revient, 409 sur une période qui chevauche, 409 pour un véhicule mis en maintenance à travers l'ESB 1 ; une erreur RFC 7807 du Fleet Service traverse l'ESB 1, qui en lit le titre ; ESB 2 → mock Maintenance : 201 ; Camunda → ESB 1 → ESB 2 : 200, 404 et 201 dans les variables ; voir [exemples/README.md](exemples/README.md).
-- Redémarrage de `postgres` : les scripts ne sont pas relancés et les trois services répondent de nouveau dès que PostgreSQL est relancé. Le Customer Repository et le Booking Service s'arrêtent une fois (connexion perdue non gérée : pas de `pool.on('error')` dans `src/db.js`) et Docker les relance ; le Fleet Service reste debout.
+- Redémarrage de `postgres` : les scripts ne sont pas relancés ; aucun service ne s'arrête (chacun écrit la connexion coupée dans son journal) et les trois répondent de nouveau dès que PostgreSQL est relancé.
 - Un script SQL en erreur (essai avec une division par zéro) laisse `postgres` `unhealthy`.
 - Camunda : Cockpit, Tasklist et Admin répondent (demo / demo) ; le BPMN du dossier monté est déployé au démarrage.
 - `docker compose config` valide aussi avec le profil `gateway` et en mode réparti.
