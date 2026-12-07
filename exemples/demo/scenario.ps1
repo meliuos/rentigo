@@ -87,7 +87,7 @@ function Invoke-Step([int]$n) {
                 @('Oussama', 'Fleet', 'GET', "$fleet/health", $null),
                 @('Sarra', 'Booking', 'GET', "$booking/health", $null),
                 @('Eya', 'ESB 1 -> Fleet', 'GET', "$esb1/vehicles/availability?vehicleId=VEH-000010", $null),
-                @('Adam B.', 'ESB 2 -> Maintenance', 'POST', "$esb2/maintenance-orders", '{}'),
+                @('Adam B.', 'ESB 2 -> Maintenance', 'GET', "$esb2/maintenance-orders/MNT-000001", $null),
                 @('Mootez', 'Camunda', 'GET', "$camunda/engine-rest/engine", $null))
             foreach ($c in $checks) {
                 $r = Invoke-Api $c[2] $c[3] -Data $c[4] -Timeout 5

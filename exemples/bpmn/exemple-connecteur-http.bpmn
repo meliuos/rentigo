@@ -79,7 +79,7 @@
                 <camunda:entry key="Idempotency-Key">exemple-001-callEsb2</camunda:entry>
               </camunda:map>
             </camunda:inputParameter>
-            <camunda:inputParameter name="payload">{"vehicleId":"VEH-000010","maintenanceType":"SCHEDULED_SERVICE","description":"exemple"}</camunda:inputParameter>
+            <camunda:inputParameter name="payload">{"vehicleId":"VEH-000010","type":"SCHEDULED_SERVICE","description":"exemple","agencyId":"AGY-004"}</camunda:inputParameter>
             <camunda:outputParameter name="esb2Status">${statusCode}</camunda:outputParameter>
             <camunda:outputParameter name="esb2Body">${response}</camunda:outputParameter>
           </camunda:inputOutput>
