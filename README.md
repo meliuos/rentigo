@@ -12,10 +12,9 @@ cd rentigo
 docker compose up -d
 ```
 
-- Le premier démarrage télécharge les images et construit celles de Camunda, du Customer Repository, du Fleet Service et du Booking Service : environ 2 minutes sur le PC de Mootez (quelques secondes pour chaque service Node.js). Ensuite, tout redémarre sans Internet.
-- `docker compose ps` : attendre que `postgres`, `customer-service`, `fleet-service`, `booking-service`, `camunda`, `esb1` et `esb2` soient `healthy` (environ 15 secondes une fois les images prêtes).
+- Le premier démarrage télécharge les images et construit celles de Camunda, du Customer Repository, du Fleet Service, du Booking Service et du Maintenance Service : environ 2 minutes sur le PC de Mootez (quelques secondes pour chaque service Node.js). Ensuite, tout redémarre sans Internet.
+- `docker compose ps` : attendre que `postgres`, `customer-service`, `fleet-service`, `booking-service`, `maintenance-service`, `camunda`, `esb1` et `esb2` soient `healthy` (environ 15 secondes une fois les images prêtes).
 - Camunda : http://localhost:8080/camunda/app/ (demo / demo).
-- `maintenance-service` est un mock servi depuis le contrat de Yassine (`contracts/maintenance.yaml`) ; si le contrat manque ou est invalide, le mock s'arrête (`Exited`).
 
 ## Conteneurs et ports
 
@@ -26,7 +25,7 @@ Chaque service a un nom fixe sur le réseau `rentigo-net` et le même port dans 
 | `customer-service` | Customer Repository (code : `services/customer-repository/`) | Yassine | `http://customer-service:8081` | http://localhost:8081 |
 | `fleet-service` | Fleet Service, seul à écrire `Vehicle.status` ; faux `POST /notifications` qui écrit dans `logs/notifications.log`, dans le conteneur | Oussama | `http://fleet-service:8082` | http://localhost:8082 |
 | `booking-service` | Booking Service | Sarra | `http://booking-service:8083` | http://localhost:8083 |
-| `maintenance-service` | Maintenance Service | Adam B. | `http://maintenance-service:8084` | http://localhost:8084 |
+| `maintenance-service` | Maintenance Service (code : `services/maintenance-service/`) | Adam B. | `http://maintenance-service:8084` | http://localhost:8084 |
 | `esb1` | WSO2 MI n°1 | Eya | `http://esb1:8290` | http://localhost:8290 |
 | `esb2` | WSO2 MI n°2 | Adam B. | `http://esb2:8291` | http://localhost:8291 |
 | `camunda` | Camunda 7.24 : Cockpit, Tasklist, Admin, API REST | Mootez | `http://camunda:8080/engine-rest` | http://localhost:8080/camunda/app/ |
@@ -43,7 +42,7 @@ Autres ports : HTTPS des ESB 8253 et 8254, API de gestion des ESB 9164 et 9165, 
 | ESB 1 `/vehicles` | `http://fleet-service:8082` | `GET /vehicles/availability?vehicleId=&agencyId=&category=` (réponse `{count, vehicles}` ; le Booking Service y cherche le véhicule), `GET /vehicles/{id}`, `PUT /vehicles/{id}/status` ; détail dans [services/fleet-service/README.md](services/fleet-service/README.md) |
 | ESB 1 `/bookings` et `/contracts` | `http://booking-service:8083` | `POST /bookings`, `GET /bookings?vehicleId=&status=&customerId=`, `GET /bookings/{id}`, `POST /bookings/{id}/cancel`, `POST /bookings/{id}/contract`, `GET /contracts/{id}`, `POST /contracts/{id}/return` ; détail dans [services/booking-service/README.md](services/booking-service/README.md) |
 | ESB 1 `/notifications` (optionnel) | `http://fleet-service:8082` (route du Fleet Service) | `POST /notifications` |
-| ESB 2 `/maintenance-orders` | `http://maintenance-service:8084` | `POST /maintenance-orders`, `PUT /maintenance-orders/{id}` |
+| ESB 2 `/maintenance-orders` | `http://maintenance-service:8084` | `POST /maintenance-orders` (avec `Idempotency-Key`), `GET /maintenance-orders/{id}`, `PUT /maintenance-orders/{id}` (clôture) ; détail dans [services/maintenance-service/README.md](services/maintenance-service/README.md) et [esb2/README.md](esb2/README.md) |
 
 Les ports sont ceux des contrats ([contracts/README.md](contracts/README.md)).
 
@@ -63,15 +62,15 @@ Chacun travaille dans ses dossiers. Dans `compose.yaml`, chacun ne modifie que l
 
 | Dossier | Contenu | Responsable | Pris en compte par |
 |---|---|---|---|
-| `contracts/` | `customer.yaml`, `fleet.yaml`, `booking.yaml`, `maintenance.yaml` (OpenAPI 3, ces noms-là) | Yassine | `docker compose up -d` (mock Prism du Maintenance Service) |
-| `infra/db/init/` | `00_create_databases.sql` (bases et comptes) ; `01_customer_db.sql` à `04_maintenance_db.sql` (tables, contraintes, données de test) ; `05_customer_db_idempotency.sql` (table d'idempotence du Customer Repository) ; `99_grants.sql` (droits des comptes, en dernier) | Sarra (01 à 04), Yassine (05), Mootez (00, 99) | premier démarrage, sur une base vide |
+| `contracts/` | `customer.yaml`, `fleet.yaml`, `booking.yaml`, `maintenance.yaml` (OpenAPI 3, ces noms-là) | Yassine | tests de contrat avec le proxy Prism ([contracts/README.md](contracts/README.md)) |
+| `infra/db/init/` | `00_create_databases.sql` (bases et comptes) ; `01_customer_db.sql` à `04_maintenance_db.sql` (tables, contraintes, données de test) ; `05_customer_db_idempotency.sql` et `06_maintenance_db_idempotency.sql` (tables d'idempotence du Customer Repository et du Maintenance Service) ; `99_grants.sql` (droits des comptes, en dernier) | Sarra (01 à 04), Yassine (05), Adam B. (06), Mootez (00, 99) | premier démarrage, sur une base vide |
 | `infra/db/tests/` | `test_constraints.sql` (écritures qui doivent être refusées), `demo_double_booking.sql` | Sarra | `docker compose exec postgres psql -U postgres -f /tests/test_constraints.sql` |
 | `esb1/`, `esb2/` | projets WSO2 MI de VS Code ; fichiers dans `src/main/wso2mi/artifacts/` (`apis`, `endpoints`, `sequences`, `templates`) | Eya, Adam B. | `docker compose restart esb1` (ou `esb2`) |
 | `bpmn/` | `rental.bpmn`, `maintenance.bpmn` et les 4 formulaires `.form` ; n'y mettre que des fichiers à déployer | à attribuer | `docker compose restart camunda`, ou « Deploy » de Camunda Modeler vers `http://localhost:8080/engine-rest` |
-| `services/<nom>/` | code et `Dockerfile` du service ; `services/customer-repository/` (Yassine), `services/fleet-service/` (Oussama) et `services/booking-service/` (Sarra) sont déjà branchés | chaque responsable | voir « Brancher un vrai service » |
+| `services/<nom>/` | code et `Dockerfile` du service ; `services/customer-repository/` (Yassine), `services/fleet-service/` (Oussama), `services/booking-service/` (Sarra) et `services/maintenance-service/` (Adam B.) sont branchés | chaque responsable | voir « Brancher un vrai service » |
 | `exemples/` | fichiers testés : une API par ESB, un BPMN avec le connecteur HTTP, une démo complète | Mootez | jamais déployés, sauf par la démo ([exemples/README.md](exemples/README.md)) |
 
-**Scripts SQL (Sarra).** PostgreSQL lance les fichiers de `infra/db/init/` par ordre alphabétique : `00` crée les bases et les comptes, `01` à `05` créent les tables et les données de test (avec le compte d'administration `postgres`), puis `99`, en dernier, donne à chaque compte de service la lecture et l'écriture sur les tables de sa base. Une table créée par un script numéroté avant `99` n'a besoin de rien d'autre.
+**Scripts SQL (Sarra).** PostgreSQL lance les fichiers de `infra/db/init/` par ordre alphabétique : `00` crée les bases et les comptes, `01` à `06` créent les tables et les données de test (avec le compte d'administration `postgres`), puis `99`, en dernier, donne à chaque compte de service la lecture et l'écriture sur les tables de sa base. Une table créée par un script numéroté avant `99` n'a besoin de rien d'autre.
 
 PostgreSQL ne lance les scripts qu'au premier démarrage, quand le volume est vide. Après une modification, on repart d'une base vide (seules les bases sont effacées) :
 
@@ -98,13 +97,13 @@ docker compose exec postgres psql -U postgres -f /tests/demo_double_booking.sql
 
 ## Brancher un vrai service
 
-Il ne reste qu'un mock Prism, servi depuis son contrat : le Maintenance Service (le Customer Repository, le Fleet Service et le Booking Service sont déjà branchés). Quand le vrai service est prêt :
+Les quatre services sont branchés : il n'y a plus de mock dans `compose.yaml`. Pour un nouveau service, ou pour remplacer un mock par le vrai service :
 
 1. Ajouter `services/<nom>/Dockerfile`.
 2. Dans `compose.yaml`, bloc du service : supprimer les 4 lignes sous `# --- mock ---` et décommenter les 3 lignes sous `# --- vrai service ---`.
 3. `docker compose up -d --build maintenance-service` (avec le nom du service).
 
-Le service lit sa configuration dans les variables d'environnement déjà prévues dans `compose.yaml` : `PORT` (son port du tableau), `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`. Un service qui lit plutôt une adresse complète, comme le Customer Repository et le Booking Service (`DATABASE_URL`), change ces lignes dans son bloc. Exemple Spring Boot (`application.properties`), qui marche aussi hors Docker grâce aux valeurs par défaut :
+Le service lit sa configuration dans les variables d'environnement déjà prévues dans `compose.yaml` : `PORT` (son port du tableau), `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`. Un service qui lit plutôt une adresse complète, comme le Customer Repository, le Booking Service et le Maintenance Service (`DATABASE_URL`), change ces lignes dans son bloc. Exemple Spring Boot (`application.properties`), qui marche aussi hors Docker grâce aux valeurs par défaut :
 
 ```properties
 server.port=${PORT:8084}
@@ -167,8 +166,8 @@ Chaque partie tourne sur le portable de son responsable, avec sa propre base ; l
 1. Tous sur le même réseau. Le partage de connexion d'un téléphone marche mieux que le Wi-Fi de l'école, qui bloque souvent les échanges entre PC.
 2. Chacun relève son adresse IPv4 avec `ipconfig`. Les six lignes `IP_…` vont dans le `.env` de chaque portable, identiques partout. Modèle : [exemples/demo/ips.env](exemples/demo/ips.env).
 3. Sur chaque portable, copier une fois le fichier du mode réparti à la racine (non versionné, lu tout seul par Docker ; Mac, Linux : `cp`) :
-   - démo : `copy exemples\demo\compose.override.yaml compose.override.yaml` (ESB 1 d'Eya ; ESB 2 et Camunda chargent les exemples tant que `esb2/` et `bpmn/` sont vides) ;
-   - quand `esb2/` et `bpmn/` ont aussi leurs fichiers : `copy infra\compose.override.example.yaml compose.override.yaml`.
+   - démo : `copy exemples\demo\compose.override.yaml compose.override.yaml` (ESB 1 d'Eya, ESB 2 d'Adam B. et le vrai Maintenance Service ; Camunda charge le BPMN d'exemple tant que `bpmn/` est vide) ;
+   - quand `bpmn/` a aussi ses fichiers : `copy infra\compose.override.example.yaml compose.override.yaml`.
 4. Pare-feu Windows, dans PowerShell lancé en administrateur :
    ```powershell
    Set-NetConnectionProfile -InterfaceAlias Wi-Fi -NetworkCategory Private
@@ -201,7 +200,7 @@ Seule l'adresse depuis le PC change (`localhost:5433`, http://localhost:8180/cam
 
 - **`port is already allocated` ou `address already in use`** : un autre programme utilise le port. Pour 5432 et 8080, voir le fichier `.env` ci-dessus. Pour les autres, trouver le programme avec `netstat -ano | findstr :8290`, puis l'arrêter.
 - **`The container name "/rentigo-…" is already in use`** : un conteneur d'un autre dossier porte déjà ce nom (souvent une ancienne copie du dépôt). Le retrouver avec `docker ps -a`, puis l'arrêter et le supprimer s'il ne sert plus.
-- **Le mock `maintenance-service` reste `Exited`** : `contracts/maintenance.yaml` manque ou est invalide. Lire `docker compose logs maintenance-service`, corriger, puis `docker compose up -d`.
+- **L'ESB 2 répond 503 `SERVICE_UNAVAILABLE`** : le Maintenance Service ne répond pas (arrêté, ou adresse fausse en mode réparti). `docker compose ps maintenance-service`, puis `docker compose logs maintenance-service`.
 - **La construction de `camunda` échoue** : elle télécharge Camunda (downloads.camunda.cloud) et le connecteur HTTP (repo1.maven.org). Vérifier Internet, puis `docker compose build camunda`.
 - **Un ESB ne voit pas mes changements** : `docker compose restart esb1` ; après une suppression ou un renommage, `docker compose up -d --force-recreate esb1`.
 - **Un BPMN n'apparaît pas dans Cockpit** : l'erreur de déploiement est dans `docker compose logs camunda`.
@@ -229,5 +228,6 @@ Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), �
 - Un script SQL en erreur (essai avec une division par zéro) laisse `postgres` `unhealthy`.
 - Camunda : Cockpit, Tasklist et Admin répondent (demo / demo) ; le BPMN du dossier monté est déployé au démarrage.
 - `docker compose config` valide aussi avec le profil `gateway` et en mode réparti ; sans adresses dans `.env`, le message nomme celle qui manque.
+- Maintenance Service et ESB 2 d'Adam B., sur le PC d'Adam B. (Windows 11, Docker 29.10), avec `docker compose up -d --build postgres maintenance-service esb2` : `node --test` 18 tests sur 18 ; aucune violation du contrat `contracts/maintenance.yaml` (proxy Prism). À travers l'ESB 2 (`localhost:8291`), avec le compte `maintenance_svc` : ouverture 201, même `Idempotency-Key` : même ordre (`Idempotent-Replayed: true`), 2e ordre ouvert sur le même véhicule : 409 `OPEN_ORDER_EXISTS`, clôture 200 (et 200 si elle revient), ordre inconnu 404, `X-Correlation-Id` créé par l'ESB 2 quand il manque. Maintenance Service arrêté : 503 `SERVICE_UNAVAILABLE` en RFC 7807 après le délai de 10 s ; relancé : 200 tout de suite. Redémarrage de `postgres` : le service ne s'arrête pas. Appel `callEsb2` du BPMN d'exemple : 201, puis 201 rejoué.
 
-Pas encore testé : l'API Manager (profil `gateway`), le mode réparti sur plusieurs vrais portables (répété sur un seul PC), l'API d'Adam B. (dossier `esb2/` encore vide), les BPMN `rental` et `maintenance` et le vrai Maintenance Service (pas encore écrits).
+Pas encore testé : l'API Manager (profil `gateway`), le mode réparti sur plusieurs vrais portables (répété sur un seul PC), le mode réparti avec l'ESB 2 et le vrai Maintenance Service, les BPMN `rental` et `maintenance` (pas encore écrits).
