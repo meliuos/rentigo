@@ -1,6 +1,6 @@
 # Exemples testés
 
-Ces fichiers marchent avec les images de la plateforme (WSO2 MI 4.7.0, Camunda 7.24 Run, Prism 5.15) : ils ont été lancés et vérifiés le 7 décembre 2026. `docker compose up -d` ne les déploie jamais ; seule la démo ci-dessous les utilise. Pour s'en servir, copier un fichier dans son propre projet, puis changer les noms et les adresses.
+Ces fichiers marchent avec les images de la plateforme (WSO2 MI 4.7.0, Camunda 7.24 Run) : ils ont été lancés et vérifiés le 7 décembre 2026. `docker compose up -d` ne les déploie jamais ; seule la démo ci-dessous les utilise. Pour s'en servir, copier un fichier dans son propre projet, puis changer les noms et les adresses.
 
 | Fichier | Ce qu'il montre | Pour |
 |---|---|---|
@@ -10,7 +10,7 @@ Ces fichiers marchent avec les images de la plateforme (WSO2 MI 4.7.0, Camunda 7
 | `contracts/maintenance.yaml` | contrat minimal de l'ancien mock Maintenance ; plus utilisé depuis que le vrai Maintenance Service est branché (les vrais contrats sont ceux de Yassine, dans `contracts/` à la racine) | — |
 | `reservation.json` | corps d'un `POST /bookings` pour le vrai Booking Service (VEH-000010, février 2027) | démo |
 | `maintenance-order.json` | corps d'un `POST /maintenance-orders` pour le vrai Maintenance Service (VEH-000009 ; VEH-000010 sert au BPMN d'exemple) | démo |
-| `demo/` | démo sur plusieurs portables : `compose.override.yaml` (adresses dans `.env`, modèle `ips.env`), script `scenario.ps1` (11 étapes) et corps JSON | tous |
+| `demo/` | démo sur plusieurs portables : `compose.override.yaml` (adresses dans `.env`, modèle `ips.env`), script `scenario.ps1` (11 étapes) et corps JSON ; plan B sur un seul PC : `un-seul-pc.yaml` | tous |
 | `compose.exemples.yaml` | lance la plateforme avec ces dossiers à la place de `bpmn/`, `esb1/` et `esb2/` (le Maintenance Service est le vrai), et fait passer la vérification de disponibilité du Booking Service par l'ESB 1 (`FLEET_URL: http://esb1:8290`) | tous |
 
 ## Ce que le test a montré

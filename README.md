@@ -178,12 +178,14 @@ Chaque partie tourne sur le portable de son responsable, avec sa propre base ; l
    - Oussama : `docker compose up -d postgres fleet-service`
    - Sarra : `docker compose up -d postgres booking-service`
    - Eya : `docker compose up -d esb1`
-   - Adam B. : `docker compose up -d maintenance-service esb2`
+   - Adam B. : `docker compose up -d postgres maintenance-service esb2`
    - Mootez : `docker compose up -d camunda`
    - Cyrine (optionnel) : `docker compose --profile gateway up -d api-manager`
 6. Démo, depuis le portable du projecteur : `powershell -ExecutionPolicy Bypass -File exemples\demo\scenario.ps1` (une seule étape : `-Step 0`). L'étape 0 vérifie que chaque portable répond et que les données de départ sont propres.
 
 Les noms et les ports ne changent pas ; seules les adresses du `.env` changent. Après une répétition, Sarra et Oussama remettent leur base à zéro : `docker compose down -v`, puis leur commande `up -d`.
+
+Plan B, sans réseau entre les portables : toute la démo sur un seul PC. Dans son `.env`, les six adresses valent `127.0.0.1` ; puis `docker compose -f compose.yaml -f exemples/demo/un-seul-pc.yaml up -d --wait` et le même script.
 
 ## Réglages propres à un PC (.env)
 
@@ -216,12 +218,12 @@ L'image Docker de Camunda 7 n'est plus disponible sur Docker Hub. [infra/camunda
 Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), à partir de volumes vides, avec les bases de Sarra, le Customer Repository de Yassine, le Fleet Service d'Oussama, le Booking Service de Sarra et les fichiers d'exemple : 70 vérifications, toutes passées.
 
 - `docker compose up` : les 8 conteneurs sont prêts en 19 secondes (images déjà construites) ; environ 2,2 Go de mémoire au démarrage.
-- PostgreSQL 17 : les 7 scripts de `infra/db/init/` tournent sans erreur ; tables et données de test présentes ; chaque compte lit et écrit dans sa base et ne peut pas ouvrir celle d'un autre ; fuseau `Africa/Tunis`.
-- Tests : `test_constraints.sql` 22 PASS sur 22 ; `demo_double_booking.sql` refuse le chevauchement ; `node --test` : les 7 tests du Booking Service et les 15 du Customer Repository passent, chacun avec son compte (`booking_svc`, `customer_svc`). Le Fleet Service n'a pas encore de tests.
+- PostgreSQL 17 : les 8 scripts de `infra/db/init/` tournent sans erreur ; tables et données de test présentes ; chaque compte lit et écrit dans sa base et ne peut pas ouvrir celle d'un autre ; fuseau `Africa/Tunis`.
+- Tests : `test_constraints.sql` 22 PASS sur 22 ; `demo_double_booking.sql` refuse le chevauchement ; `node --test` : les 7 tests du Booking Service, les 15 du Customer Repository et les 18 du Maintenance Service passent, chacun avec son compte (`booking_svc`, `customer_svc`, `maintenance_svc`). Le Fleet Service n'a pas encore de tests.
 - Customer Repository : le client de test est trouvé par sa pièce d'identité (`CUS-000001`).
 - Fleet Service : 10 véhicules disponibles ; véhicule inconnu : 404 en `application/problem+json` ; `AVAILABLE` → `IN_MAINTENANCE` → `AVAILABLE` avec le compte `fleet_svc` ; transition interdite : 409 `INVALID_STATUS_TRANSITION` ; `POST /notifications` écrit dans `logs/notifications.log`.
 - Booking Service → Fleet Service (appel direct) : un véhicule en maintenance est refusé (409 `VEHICLE_UNAVAILABLE`), puis accepté une fois revenu `AVAILABLE` (201).
-- Démo des exemples (`exemples/compose.exemples.yaml`) : Booking → ESB 1 → Fleet : 201, même réponse si la même `Idempotency-Key` revient, 409 sur une période qui chevauche, 409 pour un véhicule mis en maintenance à travers l'ESB 1 ; une erreur RFC 7807 du Fleet Service traverse l'ESB 1, qui en lit le titre ; ESB 2 → mock Maintenance : 201 ; Camunda → ESB 1 → ESB 2 : 200, 404 et 201 dans les variables ; voir [exemples/README.md](exemples/README.md).
+- Démo des exemples (`exemples/compose.exemples.yaml`) : Booking → ESB 1 → Fleet : 201, même réponse si la même `Idempotency-Key` revient, 409 sur une période qui chevauche, 409 pour un véhicule mis en maintenance à travers l'ESB 1 ; une erreur RFC 7807 du Fleet Service traverse l'ESB 1, qui en lit le titre ; ESB 2 → Maintenance Service : 201 ; Camunda → ESB 1 → ESB 2 : 200, 404 et 201 dans les variables ; voir [exemples/README.md](exemples/README.md).
 - Mode réparti, répété sur un seul PC (`exemples/demo`, les six adresses du `.env` = l'adresse du PC) : chaque conteneur joint les autres par cette adresse ; les 11 étapes de `scenario.ps1` donnent le résultat attendu ; `demo-002` apparaît dans les journaux de Booking, de l'ESB 1 et de Fleet. Fleet arrêté : 503 tout de suite, de l'ESB 1 comme du Booking Service ; Fleet relancé : 201 avec la même `Idempotency-Key`, quelques secondes plus tard.
 - ESB 1 d'Eya (`esb1/`), en mode réparti : `esb1/test/test_esb1.py` passe (33 tests sur 33) ; les 11 étapes de `scenario.ps1` passent par cet ESB 1, que la démo utilise à la place de l'exemple.
 - Redémarrage de `postgres` : les scripts ne sont pas relancés ; aucun service ne s'arrête (chacun écrit la connexion coupée dans son journal) et les trois répondent de nouveau dès que PostgreSQL est relancé.
@@ -229,5 +231,6 @@ Plateforme lancée pour de vrai sur le PC de Mootez (Windows 11, Docker 29.9), �
 - Camunda : Cockpit, Tasklist et Admin répondent (demo / demo) ; le BPMN du dossier monté est déployé au démarrage.
 - `docker compose config` valide aussi avec le profil `gateway` et en mode réparti ; sans adresses dans `.env`, le message nomme celle qui manque.
 - Maintenance Service et ESB 2 d'Adam B., sur le PC d'Adam B. (Windows 11, Docker 29.10), avec `docker compose up -d --build postgres maintenance-service esb2` : `node --test` 18 tests sur 18 ; aucune violation du contrat `contracts/maintenance.yaml` (proxy Prism). À travers l'ESB 2 (`localhost:8291`), avec le compte `maintenance_svc` : ouverture 201, même `Idempotency-Key` : même ordre (`Idempotent-Replayed: true`), 2e ordre ouvert sur le même véhicule : 409 `OPEN_ORDER_EXISTS`, clôture 200 (et 200 si elle revient), ordre inconnu 404, `X-Correlation-Id` créé par l'ESB 2 quand il manque. Maintenance Service arrêté : 503 `SERVICE_UNAVAILABLE` en RFC 7807 après le délai de 10 s ; relancé : 200 tout de suite. Redémarrage de `postgres` : le service ne s'arrête pas. Appel `callEsb2` du BPMN d'exemple : 201, puis 201 rejoué.
+- Mode réparti avec l'ESB 2 d'Adam B. et le vrai Maintenance Service, répété sur le PC de Mootez : les 11 étapes de `scenario.ps1` passent (étape 0 : `GET /maintenance-orders/MNT-000001` à travers l'ESB 2 : 200). Plan B, tout sur un PC (`exemples/demo/un-seul-pc.yaml`) : les 11 étapes passent aussi.
 
-Pas encore testé : l'API Manager (profil `gateway`), le mode réparti sur plusieurs vrais portables (répété sur un seul PC), le mode réparti avec l'ESB 2 et le vrai Maintenance Service, les BPMN `rental` et `maintenance` (pas encore écrits).
+Pas encore testé : l'API Manager (profil `gateway`), le mode réparti sur plusieurs vrais portables (répété sur un seul PC), les BPMN `rental` et `maintenance` (pas encore écrits).

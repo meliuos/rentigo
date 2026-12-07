@@ -132,11 +132,9 @@ services:
       start_period: 30s
 
   # ------------------------------------------------------------------ services métier
-  # Customer Repository, Fleet Service et Booking Service : vrais services Node.js. Maintenance démarre
-  # en mock Prism, servi depuis son contrat OpenAPI dans contracts/ (Yassine). Ports : ceux des contrats.
-  # --multiprocess=false : le mode multiprocessus de Prism 5.15 plante dans un conteneur.
-  # Quand le vrai service est prêt : supprimer les 4 lignes « mock », décommenter les 3 lignes
-  # « vrai service », puis : docker compose up -d --build <nom du service>  (voir README.md).
+  # Customer Repository, Fleet Service, Booking Service et Maintenance Service : vrais services Node.js.
+  # Ports : ceux des contrats de contracts/ (Yassine). Après un changement de code :
+  # docker compose up -d --build <nom du service>
 
   customer-service:            # Customer Repository (Yassine), derrière l'ESB 1 : vrai service Node.js
     container_name: rentigo-customer-service

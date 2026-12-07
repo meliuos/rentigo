@@ -1,0 +1,14 @@
+# Plan B : toute la démo sur un seul PC, sans réseau entre les portables.
+#   docker compose -f compose.yaml -f exemples/demo/un-seul-pc.yaml up -d --wait
+# Dans .env : les six lignes IP_… valent 127.0.0.1 (scenario.ps1 les lit).
+# Avec -f, Docker ne lit pas compose.override.yaml : les conteneurs se joignent par leur nom, sur ce PC.
+# ESB 1 et ESB 2 chargent esb1/ et esb2/ (Eya, Adam B.), comme dans compose.yaml.
+
+services:
+  booking-service:                        # disponibilité vérifiée à travers l'ESB 1, comme en mode réparti
+    environment:
+      FLEET_URL: http://esb1:8290
+
+  camunda:                                # BPMN d'exemple tant que bpmn/ est vide
+    volumes:
+      - ./exemples/bpmn:/camunda/configuration/resources:ro
