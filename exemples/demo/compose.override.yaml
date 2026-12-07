@@ -2,8 +2,8 @@
 # 1. copy exemples\demo\compose.override.yaml compose.override.yaml
 # 2. Ajouter à .env les adresses du jour (modèle : exemples\demo\ips.env).
 # 3. Chacun lance seulement ses conteneurs.
-# ESB 1 charge les fichiers d'Eya (esb1/). ESB 2 et Camunda chargent les exemples testés ; quand esb2/
-# ou bpmn/ a ses propres fichiers, supprimer le bloc volumes correspondant.
+# ESB 1 charge les fichiers d'Eya (esb1/), ESB 2 ceux d'Adam B. (esb2/) devant le vrai Maintenance Service.
+# Camunda charge les exemples testés ; quand bpmn/ a ses propres fichiers, supprimer son bloc volumes.
 
 services:
   esb1:                                   # portable d'Eya : ses fichiers de esb1/
@@ -12,17 +12,9 @@ services:
       - "fleet-service:${IP_OUSSAMA:?IP_OUSSAMA manque dans .env}"
       - "booking-service:${IP_SARRA:?IP_SARRA manque dans .env}"
 
-  esb2:                                   # portable d'Adam B.
+  esb2:                                   # portable d'Adam B. : ses fichiers de esb2/, vrai Maintenance Service
     extra_hosts:
       - "maintenance-service:${IP_ADAM:?IP_ADAM manque dans .env}"
-    volumes: !override
-      - ./infra/wso2mi/rentigo.toml:/home/wso2carbon/rentigo.toml:ro
-      - ./exemples/esb2/apis:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/api:ro
-      - ./exemples/esb2/endpoints:/home/wso2carbon/wso2-config-volume/repository/deployment/server/synapse-configs/default/endpoints:ro
-
-  maintenance-service:                    # portable d'Adam B. : mock avec le contrat de la démo
-    volumes:
-      - ./exemples/contracts:/contracts:ro
 
   booking-service:                        # portable de Sarra : disponibilité vérifiée à travers l'ESB 1
     environment:

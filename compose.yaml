@@ -210,24 +210,21 @@ services:
   maintenance-service:         # Maintenance Service (Adam B.), derrière l'ESB 2
     container_name: rentigo-maintenance-service
     init: true
-    # --- mock ---
-    image: stoplight/prism:5.15.10
-    command: mock -h 0.0.0.0 -p 8084 --multiprocess=false /contracts/maintenance.yaml
-    volumes: ["./contracts:/contracts:ro"]
-    restart: on-failure:5
     # --- vrai service ---
-    # build: ./services/maintenance-service
-    # restart: unless-stopped
-    # depends_on: { postgres: { condition: service_healthy } }
+    build: ./services/maintenance-service
+    restart: unless-stopped
+    depends_on: { postgres: { condition: service_healthy } }
     ports: ["8084:8084"]
     environment:
       PORT: "8084"
-      DB_HOST: postgres
-      DB_PORT: "5432"
-      DB_NAME: maintenance_db
-      DB_USER: maintenance_svc
-      DB_PASSWORD: maintenance_svc
+      DATABASE_URL: postgres://maintenance_svc:maintenance_svc@postgres:5432/maintenance_db
       TZ: Africa/Tunis
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8084/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
 
   # ------------------------------------------------------------------ gateway (optionnelle)
   api-manager:                 # WSO2 API Manager (Cyrine) : docker compose --profile gateway up -d

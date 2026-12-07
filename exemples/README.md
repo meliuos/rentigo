@@ -7,10 +7,11 @@ Ces fichiers marchent avec les images de la plateforme (WSO2 MI 4.7.0, Camunda 7
 | `esb1/apis/ExempleVehiclesAPI.xml`, `esb1/endpoints/ExempleFleetEP.xml` | API `/vehicles` relayée vers le Fleet Service par un endpoint séparé (chemin et paramètres conservés) ; journal du `X-Correlation-Id` reçu ; lecture d'un champ d'une erreur `application/problem+json` ; `faultSequence` qui répond 503 si le Fleet Service ne répond pas ; endpoint suspendu 5 s après un échec | Eya |
 | `esb2/apis/ExempleMaintenanceOrdersAPI.xml`, `esb2/endpoints/ExempleMaintenanceEP.xml` | API `/maintenance-orders` (POST et PUT) relayée vers le Maintenance Service | Adam B. |
 | `bpmn/exemple-connecteur-http.bpmn` | connecteur HTTP : GET vers l'ESB 1, appel qui reçoit un 404, POST JSON vers l'ESB 2 avec `X-Correlation-Id` et `Idempotency-Key` ; code HTTP et réponse dans des variables ; tâche du groupe `agent` | auteur des BPMN |
-| `contracts/maintenance.yaml` | contrat minimal du mock Maintenance de la démo ; les vrais contrats sont ceux de Yassine, dans `contracts/` à la racine | démo |
+| `contracts/maintenance.yaml` | contrat minimal de l'ancien mock Maintenance ; plus utilisé depuis que le vrai Maintenance Service est branché (les vrais contrats sont ceux de Yassine, dans `contracts/` à la racine) | — |
 | `reservation.json` | corps d'un `POST /bookings` pour le vrai Booking Service (VEH-000010, février 2027) | démo |
+| `maintenance-order.json` | corps d'un `POST /maintenance-orders` pour le vrai Maintenance Service (VEH-000009 ; VEH-000010 sert au BPMN d'exemple) | démo |
 | `demo/` | démo sur plusieurs portables : `compose.override.yaml` (adresses dans `.env`, modèle `ips.env`), script `scenario.ps1` (11 étapes) et corps JSON | tous |
-| `compose.exemples.yaml` | lance la plateforme avec ces dossiers à la place de `contracts/` (mock Maintenance), `bpmn/`, `esb1/` et `esb2/`, et fait passer la vérification de disponibilité du Booking Service par l'ESB 1 (`FLEET_URL: http://esb1:8290`) | tous |
+| `compose.exemples.yaml` | lance la plateforme avec ces dossiers à la place de `bpmn/`, `esb1/` et `esb2/` (le Maintenance Service est le vrai), et fait passer la vérification de disponibilité du Booking Service par l'ESB 1 (`FLEET_URL: http://esb1:8290`) | tous |
 
 ## Ce que le test a montré
 
@@ -37,7 +38,7 @@ Puis :
 | Double réservation | la même commande avec `Idempotency-Key: demo-002` | 409 `VEHICLE_UNAVAILABLE`, refusée par la base |
 | Erreur RFC 7807 à travers l'ESB 1 | `curl.exe -i http://localhost:8290/vehicles/VEH-999999` | 404, `application/problem+json` et l'en-tête `X-Esb-Parsed-Title: Unknown vehicle` |
 | Fleet arrêté | `docker compose stop fleet-service`, puis la commande « ESB 1 → Fleet » | 503 `SERVICE_UNAVAILABLE` ; après `docker compose start fleet-service` : 200 en quelques secondes |
-| ESB 2 → Maintenance | `curl.exe -i -X POST -H "Content-Type: application/json" -d "{}" http://localhost:8291/maintenance-orders` | 201 |
+| ESB 2 → Maintenance | `curl.exe -i -X POST -H "Content-Type: application/json" -H "Idempotency-Key: demo-mnt-001" -d "@exemples/maintenance-order.json" http://localhost:8291/maintenance-orders` | 201, ordre `OPEN` ; relancée telle quelle : même ordre et `Idempotent-Replayed: true` ; avec une autre `Idempotency-Key` : 409 `OPEN_ORDER_EXISTS` (un seul ordre ouvert par véhicule) |
 | Camunda → ESB 1 → ESB 2 | `curl.exe -X POST -H "Content-Type: application/json" -d "{}" http://localhost:8080/engine-rest/process-definition/key/exemple-connecteur-http/start` | une instance ; dans Cockpit (http://localhost:8080/camunda/app/cockpit/, demo / demo) : `esb1Status` 200, `esb1ErrorStatus` 404, `esb2Status` 201 |
 
 Retour à la normale :

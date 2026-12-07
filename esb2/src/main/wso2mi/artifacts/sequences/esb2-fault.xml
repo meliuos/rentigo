@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fault sequence of every ESB 2 API: the service behind the ESB did not answer (connection refused, timeout).
+  Answers 503 SERVICE_UNAVAILABLE in RFC 7807 (common.yaml ServiceUnavailable). Camunda then retries
+  (R3/PT10S) and raises an incident after the third failure.
+  Business errors of the services (400, 404, 409, 422) never come here: they pass through unchanged.
+-->
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="esb2-fault">
+    <log level="custom" category="ERROR">
+        <property name="esb" value="ESB2"/>
+        <property name="direction" value="fault"/>
+        <property name="correlationId" expression="get-property('correlationId')"/>
+        <property name="method" expression="get-property('requestMethod')"/>
+        <property name="path" expression="get-property('requestPath')"/>
+        <property name="errorCode" expression="get-property('ERROR_CODE')"/>
+        <property name="errorMessage" expression="get-property('ERROR_MESSAGE')"/>
+    </log>
+    <payloadFactory media-type="json">
+        <format>{"type":"https://rentigo.tn/problems/service-unavailable","title":"Service unavailable","status":503,"detail":"$1","code":"SERVICE_UNAVAILABLE","instance":"$2","correlationId":"$3"}</format>
+        <args>
+            <arg evaluator="xml" expression="concat('The service behind ESB 2 did not answer (ESB error ', get-property('ERROR_CODE'), ').')"/>
+            <arg evaluator="xml" expression="get-property('requestPath')"/>
+            <arg evaluator="xml" expression="get-property('correlationId')"/>
+        </args>
+    </payloadFactory>
+    <!-- Do not echo the request headers back; keep only the correlation id -->
+    <property name="TRANSPORT_HEADERS" action="remove" scope="axis2"/>
+    <property name="X-Correlation-Id" scope="transport" type="STRING" expression="get-property('correlationId')"/>
+    <property name="HTTP_SC" value="503" scope="axis2"/>
+    <property name="messageType" value="application/problem+json" scope="axis2"/>
+    <property name="ContentType" value="application/problem+json" scope="axis2"/>
+    <respond/>
+</sequence>
